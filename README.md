@@ -1,6 +1,4 @@
-# Meteo Job Server
-
-Meteo Job Server exposes atmospheric and meteorological calculations through an
+Atmospheric and meteorological calculations through an
 asynchronous HTTP API.
 
 The documentation is split by role:
