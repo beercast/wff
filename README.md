@@ -1,5 +1,4 @@
-Atmospheric and meteorological calculations through an
-asynchronous HTTP API.
+## Atmospheric and meteorological calculations through an asynchronous HTTP API.
 
 The documentation is split by role:
 
