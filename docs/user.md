@@ -33,8 +33,9 @@ curl -sS -X POST "$BASE_URL/jobs" \
   -d '{
     "operation": "iwv",
     "parameters": {
-      "date": "A2026011600",
-      "hour": 1
+      "date": "2026011600",
+      "hour": 1,
+      "model": "wrf"
     }
   }'
 ```
@@ -47,8 +48,9 @@ The response has HTTP status `202 Accepted` and includes the new `job_id`:
   "status": "queued",
   "operation": "iwv",
   "validated_parameters": {
-    "date": "A2026011600",
-    "hour": 1
+    "date": "2026011600",
+    "hour": 1,
+    "model": "wrf"
   },
   "created_at": "2026-06-12T10:00:00Z",
   "started_at": null,
@@ -116,8 +118,9 @@ The JSON body must contain exactly these top-level fields:
 {
   "operation": "iwv",
   "parameters": {
-    "date": "A2026011600",
-    "hour": 1
+    "date": "2026011600",
+    "hour": 1,
+    "model": "wrf"
   }
 }
 ```
@@ -129,24 +132,41 @@ operation.
 
 Unexpected top-level fields are rejected.
 
-## Data timestamp and hour
+## Model, data timestamp, and hour
 
-Atmospheric operations use this data selector:
+The optional `model` parameter selects the meteorological model. It is
+normalized to lowercase and defaults to `wrf` when omitted.
 
-```text
-<DB><YYYYMMDDHH>
-```
-
-Examples:
+Data files are read from:
 
 ```text
-A2026011600
-B2026011600
+{DATA_DIR}/{model}/data/mdata/{date}.dat
 ```
 
-`A` selects the current data catalog.
+Available models can be inspected without creating a job:
 
-`B` selects the older data catalog.
+```bash
+curl -sS "$BASE_URL/models"
+```
+
+Example response:
+
+```json
+{
+  "default_model": "wrf",
+  "models": ["gfs", "wrf"]
+}
+```
+
+The web UI at `/ui` loads this catalog and presents the available models in a
+selector. A model is listed when its lowercase directory name is valid and the
+directory contains `data/mdata`.
+
+The `date` parameter must use the numeric `YYYYMMDDHH` format without a prefix:
+
+```text
+2026011600
+```
 
 The `hour` parameter must be an integer greater than or equal to `0`.
 
@@ -206,8 +226,9 @@ def fetch_result(job_id):
 job_id = submit_job(
     "iwv",
     {
-        "date": "A2026011600",
+        "date": "2026011600",
         "hour": 1,
+        "model": "wrf",
     },
 )
 
@@ -224,12 +245,12 @@ print(result)
 
 | Operation | Description | Required parameters | Optional parameters |
 | --- | --- | --- | --- |
-| `data` | List available data files. | none | `year`, `month`, `day`, `from`, `to`, `limit` |
-| `iwv` | Compute integrated water vapor values. | `date`, `hour` | none |
-| `opacity` | Compute atmospheric opacity for a frequency. | `date`, `hour`, `freq` | none |
-| `meteo` | Extract meteorological values. | `date`, `hour` | none |
-| `rain` | Extract rain information. | `date`, `hour` | none |
-| `tsys` | Estimate system temperature. | `date`, `hour`, `freq`, `theta`, `eta`, `trec` | none |
+| `data` | List available data files. | none | `model`, `year`, `month`, `day`, `from`, `to`, `limit` |
+| `iwv` | Compute integrated water vapor values. | `date`, `hour` | `model` |
+| `opacity` | Compute atmospheric opacity for a frequency. | `date`, `hour`, `freq` | `model` |
+| `meteo` | Extract meteorological values. | `date`, `hour` | `model` |
+| `rain` | Extract rain information. | `date`, `hour` | `model` |
+| `tsys` | Estimate system temperature. | `date`, `hour`, `freq`, `theta`, `eta`, `trec` | `model` |
 
 ## Operation examples
 
@@ -241,6 +262,7 @@ curl -sS -X POST "$BASE_URL/jobs" \
   -d '{
     "operation": "data",
     "parameters": {
+      "model": "wrf",
       "year": 2026,
       "month": 1,
       "day": 16
@@ -248,7 +270,8 @@ curl -sS -X POST "$BASE_URL/jobs" \
   }'
 ```
 
-All `data` parameters are optional. If no date filter is provided, the operation
+All `data` parameters are optional. If `model` is omitted, it defaults to
+`wrf`. If no date filter is provided, the operation
 returns files from the latest available month, limited by the configured default
 limit.
 
@@ -260,7 +283,7 @@ curl -sS -X POST "$BASE_URL/jobs" \
   -d '{
     "operation": "opacity",
     "parameters": {
-      "date": "A2026011600",
+      "date": "2026011600",
       "hour": 1,
       "freq": 86.3
     }
@@ -275,7 +298,7 @@ curl -sS -X POST "$BASE_URL/jobs" \
   -d '{
     "operation": "meteo",
     "parameters": {
-      "date": "A2026011600",
+      "date": "2026011600",
       "hour": 1
     }
   }'
@@ -289,7 +312,7 @@ curl -sS -X POST "$BASE_URL/jobs" \
   -d '{
     "operation": "rain",
     "parameters": {
-      "date": "A2026011600",
+      "date": "2026011600",
       "hour": 1
     }
   }'
@@ -303,7 +326,7 @@ curl -sS -X POST "$BASE_URL/jobs" \
   -d '{
     "operation": "tsys",
     "parameters": {
-      "date": "A2026011600",
+      "date": "2026011600",
       "hour": 1,
       "freq": 86.3,
       "theta": 45.0,
@@ -362,51 +385,3 @@ Common error codes include:
 - `QUEUE_SUBMISSION_FAILED`
 - `REQUEST_TOO_LARGE`
 - `INTERNAL_ERROR`
-
-## Legacy compatibility
-
-The operations described in this guide are the standard API operations. Some of
-them also have a legacy implementation, available by adding the `legacy_` prefix
-to the operation name.
-
-Examples:
-
-- `iwv` -> `legacy_iwv`
-- `opacity` -> `legacy_opacity`
-- `meteo` -> `legacy_meteo`
-- `rain` -> `legacy_rain`
-- `tsys` -> `legacy_tsys`
-
-The legacy variants use the same `/jobs` protocol described above. They are
-provided for compatibility and comparison. The implementation details are not
-needed to use the API and are described in the Developer Guide.
-
-A legacy command endpoint is also available for compatibility with the old text
-command format:
-
-```text
-POST /legacy/command
-```
-
-It accepts either JSON:
-
-```bash
-curl -sS -X POST "$BASE_URL/legacy/command" \
-  -H 'Content-Type: application/json' \
-  -d '{"command": "iwv,2026011600,1"}'
-```
-
-or a plain text body:
-
-```bash
-curl -sS -X POST "$BASE_URL/legacy/command" \
-  -H 'Content-Type: text/plain' \
-  --data 'iwv,2026011600,1'
-```
-
-The supported legacy command catalog is available at:
-
-```text
-GET /legacy/commands
-```
-

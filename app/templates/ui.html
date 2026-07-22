@@ -191,11 +191,19 @@
 <body>
 <main>
   <h1>Meteo Command UI</h1>
-  <p class="subtitle">Choose a data file, select a command implementation, submit the job, and inspect status and result.</p>
+  <p class="subtitle">Choose a model and data file, submit a command, and inspect its status and result.</p>
 
   <section class="panel">
     <h2>Available data</h2>
     <p class="description">Filter the data directory and choose the file to use for the selected command.</p>
+
+    <div class="field">
+      <label for="data-model">Meteorological model</label>
+      <select id="data-model" disabled>
+        <option value="">Loading available models...</option>
+      </select>
+      <p id="model-help" class="help">Models are discovered from the configured data directory.</p>
+    </div>
 
     <div class="field">
       <label>Data filter mode</label>
@@ -226,7 +234,7 @@
         <input id="data-day" type="number" min="1" max="31" step="1">
       </div>
       <div class="field">
-        <button id="load-data-button-single" type="button">Load data</button>
+        <button id="load-data-button-single" type="button" disabled>Load data</button>
       </div>
     </div>
 
@@ -248,13 +256,13 @@
         <input id="data-to-hour" type="number" min="0" max="23" step="1">
       </div>
       <div class="field">
-        <button id="load-data-button-period" type="button">Load data</button>
+        <button id="load-data-button-period" type="button" disabled>Load data</button>
       </div>
     </div>
 
     <div class="field">
       <label for="data-file-select">Data file</label>
-      <select id="data-file-select"></select>
+      <select id="data-file-select" disabled></select>
       <p id="data-help" class="help">Select a file. The timestamp is taken from the filename automatically.</p>
     </div>
 
@@ -270,16 +278,6 @@
       <label for="command-select">Command</label>
       <select id="command-select"></select>
       <p id="command-description" class="description"></p>
-    </div>
-
-    <div class="field">
-      <label for="implementation-select">Implementation</label>
-      <select id="implementation-select">
-        <option value="python" selected>Python</option>
-        <option value="legacy">Legacy Octave</option>
-        <option value="both">Both</option>
-      </select>
-      <p class="help">Python is the native implementation. Legacy Octave is available for comparison and backward compatibility. Both submits both implementations and shows separate payloads, statuses and results.</p>
     </div>
 
     <form id="command-form">
@@ -312,7 +310,6 @@
 <script>
   const commandSelect = document.getElementById("command-select");
   const commandDescription = document.getElementById("command-description");
-  const implementationSelect = document.getElementById("implementation-select");
   const commandForm = document.getElementById("command-form");
   const parameterFields = document.getElementById("parameter-fields");
   const runButton = document.getElementById("run-button");
@@ -327,6 +324,8 @@
   const singleDateFields = document.getElementById("single-date-fields");
   const periodFields = document.getElementById("period-fields");
   const dataYear = document.getElementById("data-year");
+  const dataModel = document.getElementById("data-model");
+  const modelHelp = document.getElementById("model-help");
   const dataMonth = document.getElementById("data-month");
   const dataDay = document.getElementById("data-day");
   const dataFromDate = document.getElementById("data-from-date");
@@ -390,23 +389,22 @@
     return rawValue;
   }
 
-  function operationNameForImplementation(implementation) {
-    if (!activeCommand) {
-      return "";
+  function selectedModel() {
+    const model = dataModel.value;
+    if (!model) {
+      throw new Error("No meteorological model is available.");
     }
-    if (implementation === "legacy") {
-      return `legacy_${activeCommand.name}`;
-    }
-    return activeCommand.name;
+    return model;
   }
 
-  function buildOperationPayload(implementation) {
+  function buildOperationPayload() {
     if (!activeCommand) {
       throw new Error("No command selected.");
     }
 
     const parameters = {
-      date: `A${selectedDataTimestamp}`,
+      date: selectedDataTimestamp,
+      model: selectedModel(),
     };
 
     visibleParameters().forEach((parameter) => {
@@ -414,33 +412,17 @@
     });
 
     return {
-      operation: operationNameForImplementation(implementation),
+      operation: activeCommand.name,
       parameters,
     };
   }
 
   function buildCommandRequests() {
-    if (implementationSelect.value === "both") {
-      return [
-        {
-          key: "python",
-          label: "Python",
-          payload: buildOperationPayload("python"),
-        },
-        {
-          key: "legacy",
-          label: "Legacy Octave",
-          payload: buildOperationPayload("legacy"),
-        },
-      ];
-    }
-
-    const implementation = implementationSelect.value;
     return [
       {
-        key: implementation,
-        label: implementation === "legacy" ? "Legacy Octave" : "Python",
-        payload: buildOperationPayload(implementation),
+        key: "python",
+        label: "Python",
+        payload: buildOperationPayload(),
       },
     ];
   }
@@ -456,7 +438,7 @@
   }
 
   function updateRunButtonState() {
-    runButton.disabled = !selectedDataTimestamp;
+    runButton.disabled = !dataModel.value || !selectedDataTimestamp;
   }
 
   function setTodayFilters() {
@@ -505,7 +487,7 @@
   }
 
   function dataRequestParameters() {
-    const parameters = {};
+    const parameters = { model: selectedModel() };
 
     if (dataModePeriod.checked) {
       const fromTimestamp = timestampFromDateAndHour(dataFromDate.value, dataFromHour.value, "From");
@@ -627,6 +609,7 @@
   async function loadDataFiles() {
     loadDataButtonSingle.disabled = true;
     loadDataButtonPeriod.disabled = true;
+    dataFileSelect.disabled = true;
     dataHelp.textContent = "Loading available data files...";
     dataHelp.className = "help";
     selectedDataTimestamp = "";
@@ -666,6 +649,7 @@
 
       selectedDataTimestamp = files[0].timestamp;
       dataFileSelect.value = selectedDataTimestamp;
+      dataFileSelect.disabled = false;
       dataHelp.textContent = `${payload.count} data file(s) found. Selected timestamp: ${selectedDataTimestamp}.`;
       dataHelp.className = "help";
     } catch (error) {
@@ -676,8 +660,9 @@
       dataHelp.textContent = error instanceof Error ? error.message : String(error);
       dataHelp.className = "help error";
     } finally {
-      loadDataButtonSingle.disabled = false;
-      loadDataButtonPeriod.disabled = false;
+      const modelAvailable = Boolean(dataModel.value) && !dataModel.disabled;
+      loadDataButtonSingle.disabled = !modelAvailable;
+      loadDataButtonPeriod.disabled = !modelAvailable;
       updateRunButtonState();
     }
   }
@@ -729,7 +714,7 @@
   }
 
   async function loadCommands() {
-    const response = await fetch("/legacy/commands");
+    const response = await fetch("/commands");
     if (!response.ok) {
       throw new Error(`Unable to load command catalog: HTTP ${response.status}`);
     }
@@ -752,6 +737,63 @@
     if (commands.length > 0) {
       renderCommand(commands[0]);
     }
+  }
+
+  async function loadModels() {
+    dataModel.disabled = true;
+    loadDataButtonSingle.disabled = true;
+    loadDataButtonPeriod.disabled = true;
+    dataFileSelect.disabled = true;
+    modelHelp.textContent = "Loading available models...";
+    modelHelp.className = "help";
+
+    const response = await fetch("/models");
+    if (!response.ok) {
+      throw new Error(`Unable to load model catalog: HTTP ${response.status}`);
+    }
+
+    const payload = await response.json();
+    const models = Array.isArray(payload.models) ? payload.models : [];
+    dataModel.innerHTML = "";
+
+    if (models.length === 0) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "No models available";
+      dataModel.appendChild(option);
+
+      dataFileSelect.innerHTML = "";
+      const dataOption = document.createElement("option");
+      dataOption.value = "";
+      dataOption.textContent = "No model data directories found";
+      dataFileSelect.appendChild(dataOption);
+
+      selectedDataTimestamp = "";
+      modelHelp.textContent = "No valid model directories containing data/mdata were found.";
+      modelHelp.className = "help warning";
+      dataHelp.textContent = "A model must be available before data files can be loaded.";
+      dataHelp.className = "help warning";
+      updateRunButtonState();
+      return false;
+    }
+
+    models.forEach((model) => {
+      const option = document.createElement("option");
+      option.value = model;
+      option.textContent = model;
+      dataModel.appendChild(option);
+    });
+
+    const defaultModel = models.includes(payload.default_model)
+      ? payload.default_model
+      : models[0];
+    dataModel.value = defaultModel;
+    dataModel.disabled = false;
+    loadDataButtonSingle.disabled = false;
+    loadDataButtonPeriod.disabled = false;
+    modelHelp.textContent = `${models.length} model(s) available. Selected model: ${defaultModel}.`;
+    updateRunButtonState();
+    return true;
   }
 
   function resultForOutput(entry) {
@@ -802,41 +844,6 @@
     return entry;
   }
 
-  async function submitBothCommands(requests) {
-    const entries = requests.map((request) => ({
-      key: request.key,
-      label: request.label,
-      job_id: null,
-      status: "submitting",
-      result: null,
-      error: null,
-      payload: request.payload,
-    }));
-
-    renderCommandStatusCards(entries);
-
-    async function runEntry(entry) {
-      try {
-        const submitted = await createOperationJob(entry.payload.operation, entry.payload.parameters);
-        entry.job_id = submitted.job_id;
-        entry.status = submitted.status || "queued";
-        renderCommandStatusCards(entries);
-
-        entry.result = await waitForJobResult(entry.job_id, (metadata) => {
-          entry.status = metadata.status || "unknown";
-          renderCommandStatusCards(entries);
-        });
-        entry.status = "finished";
-      } catch (error) {
-        entry.status = "failed";
-        entry.error = error instanceof Error ? error.message : String(error);
-      }
-      renderCommandStatusCards(entries);
-      return entry;
-    }
-
-    return Promise.all(entries.map((entry) => runEntry(entry)));
-  }
 
   async function submitCommand(event) {
     event.preventDefault();
@@ -866,17 +873,8 @@
     showOutput("Waiting for response...");
 
     try {
-      const results = requests.length === 1
-        ? [await submitSingleCommand(requests[0])]
-        : await submitBothCommands(requests);
-
-      if (requests.length === 1) {
-        showOutput(resultForOutput(results[0]));
-      } else {
-        showOutput(Object.fromEntries(
-          results.map((entry) => [entry.key, resultForOutput(entry)])
-        ));
-      }
+      const result = await submitSingleCommand(requests[0]);
+      showOutput(resultForOutput(result));
     } finally {
       runButton.disabled = false;
       updateRunButtonState();
@@ -895,11 +893,23 @@
   loadDataButtonPeriod.addEventListener("click", loadDataFiles);
   dataModeSingle.addEventListener("change", updateDataFilterMode);
   dataModePeriod.addEventListener("change", updateDataFilterMode);
+  dataModel.addEventListener("change", () => {
+    modelHelp.textContent = `Selected model: ${dataModel.value}.`;
+    loadDataFiles();
+  });
   commandForm.addEventListener("submit", submitCommand);
 
   setTodayFilters();
   updateDataFilterMode();
-  Promise.all([loadCommands(), loadDataFiles()]).catch((error) => {
+  async function initialize() {
+    await loadCommands();
+    const hasModels = await loadModels();
+    if (hasModels) {
+      await loadDataFiles();
+    }
+  }
+
+  initialize().catch((error) => {
     renderCommandStatusCards([{ label: "Initialization", status: "failed" }]);
     showOutput(String(error));
   });

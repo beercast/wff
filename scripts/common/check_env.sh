@@ -12,7 +12,7 @@ Usage: scripts/common/check_env.sh [--skip-external-paths]
 Validate the application environment file and the paths required by the app.
 
 Options:
-  --skip-external-paths  Do not require DATA_DIR, ATM_SER_PATH, or OCTAVE_BIN to exist.
+  --skip-external-paths  Do not require DATA_DIR to exist.
                          Useful during image builds where external volumes are not mounted yet.
 USAGE
 }
@@ -145,15 +145,11 @@ require_var RQ_QUEUE_NAME
 require_var JOB_STORAGE_DIR
 require_var PLOT_STORAGE_DIR
 require_var DATA_DIR
-require_var ATM_SER_PATH
-require_var OCTAVE_BIN
-require_int OCTAVE_TIMEOUT_SECONDS
 require_var FLASK_HOST
 require_int FLASK_PORT
 require_bool FLASK_DEBUG
 
 if [[ -n "${MAX_JSON_BODY_BYTES:-}" ]]; then require_int MAX_JSON_BODY_BYTES; fi
-if [[ -n "${MAX_LEGACY_COMMAND_LENGTH:-}" ]]; then require_int MAX_LEGACY_COMMAND_LENGTH; fi
 if [[ -n "${DATA_OPERATION_DEFAULT_LIMIT:-}" ]]; then require_int DATA_OPERATION_DEFAULT_LIMIT; fi
 if [[ -n "${DATA_OPERATION_MAX_LIMIT:-}" ]]; then require_int DATA_OPERATION_MAX_LIMIT; fi
 
@@ -164,9 +160,6 @@ if [[ "$SKIP_EXTERNAL_PATHS" -eq 1 ]]; then
   ok "External path checks skipped"
 else
   check_readable_dir "DATA_DIR" "$DATA_DIR"
-  check_readable_file "ATM_SER_PATH" "$ATM_SER_PATH"
-  command -v "$OCTAVE_BIN" >/dev/null 2>&1 || fail "OCTAVE_BIN not found in PATH: ${OCTAVE_BIN}"
-  ok "OCTAVE_BIN is available: ${OCTAVE_BIN}"
 fi
 
 ok "Environment validation completed"

@@ -1,28 +1,23 @@
-"""Native Python implementation of the legacy opacity operation."""
+"""Native Python implementation of the opacity operation."""
 
 from __future__ import annotations
 
 from math import exp, floor, sqrt
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from app.config import DATA_DIR
 from app.domain.exceptions import OperationExecutionError
-from app.integrations.octave_mdata_reader import MData, read_mdata_file
+from app.integrations.octave_mdata_reader import MData
+from app.services.mdata_service import load_mdata
 
-LEGACY_DECIMALS = 6
-LEGACY_MJD_DECIMALS = 3
-LEGACY_FREQ_DECIMALS = 3
+OUTPUT_DECIMALS = 6
+MJD_DECIMALS = 3
+FREQ_DECIMALS = 3
 
 
 def handle(params: dict[str, Any]) -> dict[str, Any]:
-    data_path = _resolve_data_file(params["date"])
-    if not data_path.exists():
-        raise OperationExecutionError("file not found", code="ATM_SER_ERROR")
-
-    mdata = read_mdata_file(data_path)
+    mdata = load_mdata(params["model"], params["date"])
     hour = int(params["hour"])
     freq = float(params["freq"])
     tau = _compute_tau_series(mdata, freq)
@@ -31,7 +26,7 @@ def handle(params: dict[str, Any]) -> dict[str, Any]:
     if hour == 0:
         return {
             "result": _build_series_result(
-                data_timestamp=params["date"][1:],
+                data_timestamp=params["date"],
                 mdata=mdata,
                 freq=freq,
                 tau=tau,
@@ -41,7 +36,10 @@ def handle(params: dict[str, Any]) -> dict[str, Any]:
         }
 
     if hour < 1 or hour > mdata.nh:
-        raise OperationExecutionError("bad argument", code="ATM_SER_ERROR")
+        raise OperationExecutionError(
+            "Requested hour is outside the available data range.",
+            code="DATA_HOUR_OUT_OF_RANGE",
+        )
 
     index = hour - 1
     return {
@@ -50,22 +48,10 @@ def handle(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _resolve_data_file(legacy_date: str) -> Path:
-    db_prefix = legacy_date[0].upper()
-    timestamp = legacy_date[1:]
-
-    if db_prefix == "A":
-        return DATA_DIR / "mdata" / f"{timestamp}.dat"
-    if db_prefix == "B":
-        return DATA_DIR / "oldmdata" / f"{timestamp}.dat"
-
-    raise OperationExecutionError("db not found", code="ATM_SER_ERROR")
-
-
 def _build_single_result(tau_np: float, tmean_k: float) -> dict[str, float]:
     return {
-        "tau_np": _round_legacy_float(tau_np),
-        "tmean_k": _round_legacy_float(tmean_k),
+        "tau_np": _round_float(tau_np),
+        "tmean_k": _round_float(tmean_k),
     }
 
 
@@ -89,7 +75,7 @@ def _build_series_result(
         row = _build_single_result(tau[index], tmean[index])
         row = {
             "index": index + 1,
-            "mjd": _round_legacy_mjd(mjd),
+            "mjd": _round_mjd(mjd),
             **row,
         }
         series.append(row)
@@ -98,7 +84,7 @@ def _build_series_result(
     return {
         "metadata": {
             "epoch": int(data_timestamp),
-            "freq_ghz": _round_legacy_freq(freq),
+            "freq_ghz": _round_freq(freq),
         },
         "series": series,
     }
@@ -306,16 +292,16 @@ def _d_jm(j: int) -> float:
     return sqrt(((j + 1) * (2 * j - 1)) / (j * (2 * j + 1)))
 
 
-def _round_legacy_float(value: float) -> float:
-    return round(float(value), LEGACY_DECIMALS)
+def _round_float(value: float) -> float:
+    return round(float(value), OUTPUT_DECIMALS)
 
 
-def _round_legacy_mjd(value: float) -> float:
-    return round(float(value), LEGACY_MJD_DECIMALS)
+def _round_mjd(value: float) -> float:
+    return round(float(value), MJD_DECIMALS)
 
 
-def _round_legacy_freq(value: float) -> float:
-    return round(float(value), LEGACY_FREQ_DECIMALS)
+def _round_freq(value: float) -> float:
+    return round(float(value), FREQ_DECIMALS)
 
 
 def _mjd(year: int, month: int, day: int, hour: int, minute: int, second: int) -> float:

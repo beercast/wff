@@ -5,8 +5,10 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 ASSUME_YES="${ASSUME_YES:-0}"
 HOST_DEP_CHECK="${PROJECT_ROOT}/scripts/host/vagrant/check_dependencies.sh"
 VAGRANT_ENV_FILE="${PROJECT_ROOT}/.deployment/vagrant.env"
+VAGRANT_MACHINE_ID_FILE="${PROJECT_ROOT}/.vagrant/machines/default/virtualbox/id"
 VAGRANT_RUNNER="${PROJECT_ROOT}/scripts/host/vagrant/run_vagrant_command.sh"
 VAGRANT_USER_HELPER="${PROJECT_ROOT}/scripts/host/vagrant/vagrant_user.sh"
+VIRTUALBOX_VM_NAME="meteo-vagrant"
 VM_NETWORK_MODE="${VM_NETWORK_MODE:-}"
 
 usage() {
@@ -66,8 +68,170 @@ ok() {
   echo "[OK] $*"
 }
 
+warn() {
+  echo "[WARNING] $*" >&2
+}
+
 # shellcheck disable=SC1090
 source "${VAGRANT_USER_HELPER}"
+
+read_vagrant_vm_uuid() {
+  local uuid=""
+
+  [[ -f "${VAGRANT_MACHINE_ID_FILE}" ]] || return 1
+  uuid="$(run_as_vagrant_user cat "${VAGRANT_MACHINE_ID_FILE}")"
+  uuid="${uuid//[[:space:]]/}"
+  uuid="${uuid#\{}"
+  uuid="${uuid%\}}"
+
+  [[ "${uuid}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || return 1
+  printf '%s\n' "${uuid}"
+}
+
+find_virtualbox_machine_by_name() {
+  run_as_vagrant_user python3 - "${VIRTUALBOX_VM_NAME}" <<'PY'
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+
+expected_name = sys.argv[1]
+registry_dir = Path(
+    os.environ.get("VBOX_USER_HOME", Path.home() / ".config" / "VirtualBox")
+)
+registry_path = registry_dir / "VirtualBox.xml"
+
+if not registry_path.is_file():
+    raise SystemExit(0)
+
+root = ET.parse(registry_path).getroot()
+matches: list[tuple[str, Path]] = []
+
+for element in root.iter():
+    if element.tag.rsplit("}", 1)[-1] != "MachineEntry":
+        continue
+    entry_uuid = element.attrib.get("uuid", "").strip("{}").lower()
+    source = element.attrib.get("src", "")
+    if not entry_uuid or not source:
+        continue
+    config_path = Path(source)
+    if not config_path.is_absolute():
+        config_path = registry_dir / config_path
+    config_path = config_path.resolve(strict=False)
+    if config_path.name != f"{expected_name}.vbox":
+        continue
+    if config_path.parent.name != expected_name:
+        continue
+    matches.append((entry_uuid, config_path))
+
+if not matches:
+    raise SystemExit(0)
+
+if len(matches) != 1:
+    raise SystemExit(
+        f"Expected at most one VirtualBox registry entry for {expected_name}, "
+        f"found {len(matches)}"
+    )
+
+machine_uuid, config_path = matches[0]
+print(f"{machine_uuid}\t{config_path}")
+PY
+}
+
+wait_for_vboxsvc_to_stop() {
+  local attempt
+
+  for attempt in {1..50}; do
+    if ! run_as_vagrant_user pgrep -x VBoxSVC >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.1
+  done
+
+  return 1
+}
+
+recover_virtualbox_vm() {
+  local uuid="$1"
+  local config_path="$2"
+  local vm_dir=""
+  local running_vms=""
+  local registered_vms=""
+
+  [[ -n "${uuid}" ]] || fail "Cannot recover the failed VM destruction because its UUID was not available."
+  [[ -n "${config_path}" ]] || fail "Cannot recover the failed VM destruction because its registered path was not available."
+
+  vm_dir="$(dirname "${config_path}")"
+  [[ "$(basename "${config_path}")" == "${VIRTUALBOX_VM_NAME}.vbox" ]] || fail "Unexpected VirtualBox configuration path: ${config_path}"
+  [[ "$(basename "${vm_dir}")" == "${VIRTUALBOX_VM_NAME}" ]] || fail "Unexpected VirtualBox VM directory: ${vm_dir}"
+  [[ "${vm_dir}" != "/" && "${vm_dir}" != "${HOME}" ]] || fail "Refusing to remove unsafe VirtualBox VM directory: ${vm_dir}"
+
+  running_vms="$(run_as_vagrant_user VBoxManage list runningvms)" || fail "Could not list running VirtualBox VMs."
+  if grep -Fq "{${uuid}}" <<< "${running_vms}"; then
+    warn "The damaged VM is still running; forcing it to power off: ${uuid}"
+    run_as_vagrant_user VBoxManage controlvm "${uuid}" poweroff || fail "Could not power off the damaged VM: ${uuid}"
+    running_vms="$(run_as_vagrant_user VBoxManage list runningvms)" || fail "Could not verify running VirtualBox VMs."
+  fi
+
+  if [[ -n "${running_vms}" ]]; then
+    printf '%s\n' "${running_vms}" >&2
+    fail "Cannot restart VBoxSVC while other VirtualBox VMs are running. Stop them and retry."
+  fi
+
+  warn "Attempting scoped VirtualBox cleanup for ${VIRTUALBOX_VM_NAME} (${uuid})."
+  run_as_vagrant_user pkill -x VBoxSVC >/dev/null 2>&1 || true
+  wait_for_vboxsvc_to_stop || fail "VBoxSVC did not stop. Close VirtualBox and retry."
+
+  registered_vms="$(run_as_vagrant_user VBoxManage list vms)" || fail "Could not list registered VirtualBox VMs."
+  if grep -Fq "{${uuid}}" <<< "${registered_vms}"; then
+    run_as_vagrant_user VBoxManage unregistervm "${uuid}" || fail "Could not unregister the damaged VM: ${uuid}"
+  fi
+
+  registered_vms="$(run_as_vagrant_user VBoxManage list vms)" || fail "Could not verify the VirtualBox VM registry."
+  if grep -Fq "{${uuid}}" <<< "${registered_vms}"; then
+    fail "The damaged VM is still registered after cleanup: ${uuid}"
+  fi
+
+  if run_as_vagrant_user test -e "${vm_dir}"; then
+    run_as_vagrant_user rm -rf -- "${vm_dir}"
+  fi
+  run_as_vagrant_user test ! -e "${vm_dir}" || fail "Could not remove the damaged VM directory: ${vm_dir}"
+
+  ok "Recovered damaged VirtualBox VM state: ${uuid}"
+}
+
+destroy_existing_vagrant_vm() {
+  local state_uuid=""
+  local registry_entry=""
+  local registry_uuid=""
+  local config_path=""
+
+  state_uuid="$(read_vagrant_vm_uuid || true)"
+  registry_entry="$(find_virtualbox_machine_by_name)" || fail "Could not inspect the VirtualBox registry for ${VIRTUALBOX_VM_NAME}."
+
+  if [[ -n "${registry_entry}" ]]; then
+    IFS=$'\t' read -r registry_uuid config_path <<< "${registry_entry}"
+  fi
+
+  if [[ -n "${state_uuid}" && -n "${registry_uuid}" && "${state_uuid,,}" != "${registry_uuid,,}" ]]; then
+    fail "Vagrant state UUID ${state_uuid} does not match registered ${VIRTUALBOX_VM_NAME} UUID ${registry_uuid}."
+  fi
+
+  if [[ -z "${state_uuid}" && -n "${registry_uuid}" ]]; then
+    warn "Found orphaned ${VIRTUALBOX_VM_NAME} without local Vagrant state."
+    recover_virtualbox_vm "${registry_uuid}" "${config_path}"
+    return 0
+  fi
+
+  if bash "${VAGRANT_RUNNER}" destroy -f; then
+    return 0
+  fi
+
+  recover_virtualbox_vm "${state_uuid}" "${config_path}"
+}
 
 remove_vagrant_state_dir() {
   [[ -d "${PROJECT_ROOT}/.vagrant" ]] || return 0
@@ -261,7 +425,7 @@ ok "Stopping existing VirtualBox VM before fresh deployment, if any"
 bash "${VAGRANT_RUNNER}" halt || true
 
 ok "Destroying existing Vagrant VM, if any"
-bash "${VAGRANT_RUNNER}" destroy -f || true
+destroy_existing_vagrant_vm
 
 remove_vagrant_state_dir
 

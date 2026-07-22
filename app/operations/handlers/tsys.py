@@ -1,4 +1,4 @@
-"""Native Python implementation of the legacy tsys operation."""
+"""Native Python implementation of the tsys operation."""
 
 from __future__ import annotations
 
@@ -6,24 +6,20 @@ from math import cos, exp, floor, pi
 from typing import Any
 
 from app.domain.exceptions import OperationExecutionError
-from app.integrations.octave_mdata_reader import MData, read_mdata_file
+from app.integrations.octave_mdata_reader import MData
 from app.operations.handlers.opacity import (
     _compute_radiative_mean_temperature_series,
     _compute_tau_series,
-    _resolve_data_file,
 )
+from app.services.mdata_service import load_mdata
 
-LEGACY_DECIMALS = 6
-LEGACY_MJD_DECIMALS = 3
-LEGACY_THREE_DECIMALS = 3
+OUTPUT_DECIMALS = 6
+MJD_DECIMALS = 3
+METADATA_DECIMALS = 3
 
 
 def handle(params: dict[str, Any]) -> dict[str, Any]:
-    data_path = _resolve_data_file(params["date"])
-    if not data_path.exists():
-        raise OperationExecutionError("file not found", code="ATM_SER_ERROR")
-
-    mdata = read_mdata_file(data_path)
+    mdata = load_mdata(params["model"], params["date"])
     hour = int(params["hour"])
     freq = float(params["freq"])
     theta = _clamp_theta(float(params["theta"]))
@@ -46,7 +42,7 @@ def handle(params: dict[str, Any]) -> dict[str, Any]:
     if hour == 0:
         return {
             "result": _build_series_result(
-                data_timestamp=params["date"][1:],
+                data_timestamp=params["date"],
                 mdata=mdata,
                 freq=freq,
                 theta=theta,
@@ -60,7 +56,10 @@ def handle(params: dict[str, Any]) -> dict[str, Any]:
         }
 
     if hour < 1 or hour > mdata.nh:
-        raise OperationExecutionError("bad argument", code="ATM_SER_ERROR")
+        raise OperationExecutionError(
+            "Requested hour is outside the available data range.",
+            code="DATA_HOUR_OUT_OF_RANGE",
+        )
 
     index = hour - 1
     return {
@@ -120,8 +119,8 @@ def _compute_tsys_series(
 
 def _build_single_result(tsys_k: float, tsys2_k: float) -> dict[str, float]:
     return {
-        "tsys_k": _round_legacy_float(tsys_k),
-        "tsys2_k": _round_legacy_float(tsys2_k),
+        "tsys_k": _round_float(tsys_k),
+        "tsys2_k": _round_float(tsys2_k),
     }
 
 
@@ -149,7 +148,7 @@ def _build_series_result(
         row = _build_single_result(tsys_values[index], tsys2_values[index])
         row = {
             "index": index + 1,
-            "mjd": _round_legacy_mjd(mjd),
+            "mjd": _round_mjd(mjd),
             **row,
         }
         series.append(row)
@@ -158,26 +157,26 @@ def _build_series_result(
     return {
         "metadata": {
             "epoch": int(data_timestamp),
-            "freq_ghz": _round_legacy_three(freq),
-            "trec_k": _round_legacy_three(trec),
-            "theta_deg": _round_legacy_three(theta),
-            "eta": _round_legacy_three(eta),
-            "etaf": _round_legacy_three(etaf),
+            "freq_ghz": _round_metadata(freq),
+            "trec_k": _round_metadata(trec),
+            "theta_deg": _round_metadata(theta),
+            "eta": _round_metadata(eta),
+            "etaf": _round_metadata(etaf),
         },
         "series": series,
     }
 
 
-def _round_legacy_float(value: float) -> float:
-    return round(float(value), LEGACY_DECIMALS)
+def _round_float(value: float) -> float:
+    return round(float(value), OUTPUT_DECIMALS)
 
 
-def _round_legacy_mjd(value: float) -> float:
-    return round(float(value), LEGACY_MJD_DECIMALS)
+def _round_mjd(value: float) -> float:
+    return round(float(value), MJD_DECIMALS)
 
 
-def _round_legacy_three(value: float) -> float:
-    return round(float(value), LEGACY_THREE_DECIMALS)
+def _round_metadata(value: float) -> float:
+    return round(float(value), METADATA_DECIMALS)
 
 
 def _mjd(year: int, month: int, day: int, hour: int, minute: int, second: int) -> float:

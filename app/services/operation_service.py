@@ -22,6 +22,8 @@ from app.operations.registry import (
 
 
 _SUPPORTED_TYPES = frozenset({"string", "float", "integer", "datetime_iso8601"})
+_MODEL_OPERATIONS = frozenset({"data", "iwv", "meteo", "opacity", "rain", "tsys"})
+_MODEL_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 
 def check_operation_exists(operation_name: str) -> None:
@@ -87,6 +89,11 @@ def _apply_parameter_constraints(
 ) -> Dict[str, Any]:
     """Apply operation-specific validation that cannot be expressed by type only."""
 
+    if operation_name in _MODEL_OPERATIONS:
+        parameters["model"] = _normalize_model(
+            parameters.get("model", app_config.DEFAULT_MODEL)
+        )
+
     if operation_name == "data":
         _validate_year(parameters.get("year"), required=False)
         _validate_month(parameters.get("month"), required=False)
@@ -104,9 +111,9 @@ def _apply_parameter_constraints(
 
         return parameters
 
-    if operation_name in {"iwv", "meteo", "opacity", "rain", "tsys"} or operation_name.startswith("legacy_"):
+    if operation_name in {"iwv", "meteo", "opacity", "rain", "tsys"}:
         if "date" in parameters:
-            _validate_legacy_date(parameters["date"])
+            _validate_data_timestamp("date", parameters["date"])
         if "hour" in parameters:
             _validate_hour(parameters["hour"])
         if "freq" in parameters:
@@ -139,22 +146,29 @@ def _apply_parameter_constraints(
     return parameters
 
 
-def _validate_legacy_date(value: str) -> None:
-    if not re.fullmatch(r"[A-Za-z]\d{10}", value):
+def _normalize_model(value: str) -> str:
+    normalized = value.strip().lower()
+    if not _MODEL_PATTERN.fullmatch(normalized):
         raise InvalidParametersError(
-            "Parameter 'date' must use legacy format <DB><YYYYMMDDHH>."
+            "Parameter 'model' must contain only letters, numbers, "
+            "hyphens, and underscores, and must start with a letter or number."
         )
+    return normalized
 
 
-def _validate_timestamp_filter(parameter_name: str, value: str | None) -> None:
-    if value is None:
-        return
+def _validate_data_timestamp(parameter_name: str, value: str) -> None:
     if not re.fullmatch(r"\d{10}", value):
         raise InvalidParametersError(
             "Parameter '{name}' must use YYYYMMDDHH format.".format(
                 name=parameter_name
             )
         )
+
+
+def _validate_timestamp_filter(parameter_name: str, value: str | None) -> None:
+    if value is None:
+        return
+    _validate_data_timestamp(parameter_name, value)
 
 
 def _validate_year(value: int | None, *, required: bool) -> None:
@@ -196,9 +210,8 @@ def _validate_data_limit(value: int | None) -> None:
 
 
 def _validate_hour(value: int) -> None:
-    # Keep this validation structural only. The legacy backend decides whether
-    # the requested epoch exists for the selected data file, so out-of-range
-    # epochs must be accepted as jobs and fail asynchronously in the worker.
+    # The selected data file determines the maximum available epoch, so that
+    # check runs asynchronously in the worker after the file is loaded.
     if value < 0:
         raise InvalidParametersError("Parameter 'hour' must be greater than or equal to 0.")
 

@@ -94,6 +94,13 @@ mount point is:
 /dati
 ```
 
+The mounted directory is the application `DATA_DIR` root. Model data must use
+this layout:
+
+```text
+/dati/{model}/data/mdata/{timestamp}.dat
+```
+
 In NAT mode, the API is exposed through host port forwarding. The default URL is:
 
 ```text
@@ -152,6 +159,13 @@ Alternatively, you can use direct mode:
 This is destructive for the Vagrant VM associated with the current project. The
 script asks for confirmation before destroying the VM. The procedure shuts down
 the VM before destroying it.
+
+If the normal Vagrant destruction fails because the VirtualBox machine is
+inaccessible, the procedure can recover the damaged registration automatically.
+The recovery is limited to the `meteo-vagrant` machine and verifies its UUID and
+registered configuration path before removing files. It will not restart the
+user's VirtualBox service while any other VM is running; in that case, stop the
+other VMs and run the fresh deployment again.
 
 ### Start existing VM
 
@@ -450,9 +464,3 @@ Then verify the configured URL and port. In NAT mode, check `HOST_APP_PORT` and
 
 The worker service is probably not running or cannot reach Redis. Check the
 worker service logs on the machine where the application is installed.
-
-### Legacy operations fail
-
-Legacy operations require Octave and the legacy backend files and data. Check
-that the configured data directory is mounted or available to the installed
-application.

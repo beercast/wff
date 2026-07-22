@@ -1,32 +1,27 @@
-"""Native Python implementation of the legacy IWV operation."""
+"""Native Python implementation of the IWV operation."""
 
 from __future__ import annotations
 
 from math import exp, floor
-from pathlib import Path
 from typing import Any
 
-from app.config import DATA_DIR
 from app.domain.exceptions import OperationExecutionError
-from app.integrations.octave_mdata_reader import MData, read_mdata_file
+from app.integrations.octave_mdata_reader import MData
+from app.services.mdata_service import load_mdata
 
-LEGACY_DECIMALS = 6
-LEGACY_MJD_DECIMALS = 3
+OUTPUT_DECIMALS = 6
+MJD_DECIMALS = 3
 
 
 def handle(params: dict[str, Any]) -> dict[str, Any]:
-    data_path = _resolve_data_file(params["date"])
-    if not data_path.exists():
-        raise OperationExecutionError("file not found", code="ATM_SER_ERROR")
-
-    mdata = read_mdata_file(data_path)
+    mdata = load_mdata(params["model"], params["date"])
     hour = int(params["hour"])
     iwv, ilw, zdd, zwd = _compute_iwv_series(mdata)
 
     if hour == 0:
         return {
             "result": _build_series_result(
-                data_timestamp=params["date"][1:],
+                data_timestamp=params["date"],
                 mdata=mdata,
                 iwv=iwv,
                 ilw=ilw,
@@ -37,25 +32,16 @@ def handle(params: dict[str, Any]) -> dict[str, Any]:
         }
 
     if hour < 1 or hour > mdata.nh:
-        raise OperationExecutionError("bad argument", code="ATM_SER_ERROR")
+        raise OperationExecutionError(
+            "Requested hour is outside the available data range.",
+            code="DATA_HOUR_OUT_OF_RANGE",
+        )
 
     index = hour - 1
     return {
         "result": _build_single_result(iwv[index], ilw[index], zdd[index], zwd[index]),
         "plot_bytes": None,
     }
-
-
-def _resolve_data_file(legacy_date: str) -> Path:
-    db_prefix = legacy_date[0].upper()
-    timestamp = legacy_date[1:]
-
-    if db_prefix == "A":
-        return DATA_DIR / "mdata" / f"{timestamp}.dat"
-    if db_prefix == "B":
-        return DATA_DIR / "oldmdata" / f"{timestamp}.dat"
-
-    raise OperationExecutionError("db not found", code="ATM_SER_ERROR")
 
 
 def _compute_iwv_series(mdata: MData) -> tuple[list[float], list[float], list[float], list[float]]:
@@ -92,7 +78,7 @@ def _pwl5(
     clw: list[float],
     rh: list[float],
 ) -> tuple[float, float, float, float]:
-    # Constants and formulas mirror octave/scripts/pwl5.m.
+    # Constants and formulas preserve the established atmospheric calculation.
     g = 9.784
     rd = 287.05
     rs = 8.314472
@@ -145,11 +131,11 @@ def _trapz(x_values: list[float], y_values: list[float]) -> float:
 
 def _build_single_result(iwv: float, ilw: float, zdd: float, zwd: float) -> dict[str, float]:
     return {
-        "iwv_mm": _round_legacy_float(iwv),
-        "ilw_mm": _round_legacy_float(ilw),
-        "zdd_m": _round_legacy_float(zdd),
-        "zwd_m": _round_legacy_float(zwd),
-        "q": _round_legacy_float(_q_value(iwv, zwd)),
+        "iwv_mm": _round_float(iwv),
+        "ilw_mm": _round_float(ilw),
+        "zdd_m": _round_float(zdd),
+        "zwd_m": _round_float(zwd),
+        "q": _round_float(_q_value(iwv, zwd)),
     }
 
 
@@ -174,12 +160,12 @@ def _build_series_result(
         series.append(
             {
                 "index": index + 1,
-                "mjd": _round_legacy_mjd(mjd),
-                "iwv_mm": _round_legacy_float(iwv[index]),
-                "ilw_mm": _round_legacy_float(ilw[index]),
-                "zdd_m": _round_legacy_float(zdd[index]),
-                "zwd_m": _round_legacy_float(zwd[index]),
-                "q": _round_legacy_float(_q_value(iwv[index], zwd[index])),
+                "mjd": _round_mjd(mjd),
+                "iwv_mm": _round_float(iwv[index]),
+                "ilw_mm": _round_float(ilw[index]),
+                "zdd_m": _round_float(zdd[index]),
+                "zwd_m": _round_float(zwd[index]),
+                "q": _round_float(_q_value(iwv[index], zwd[index])),
             }
         )
         mjd += step_days
@@ -190,12 +176,12 @@ def _build_series_result(
     }
 
 
-def _round_legacy_float(value: float) -> float:
-    return round(float(value), LEGACY_DECIMALS)
+def _round_float(value: float) -> float:
+    return round(float(value), OUTPUT_DECIMALS)
 
 
-def _round_legacy_mjd(value: float) -> float:
-    return round(float(value), LEGACY_MJD_DECIMALS)
+def _round_mjd(value: float) -> float:
+    return round(float(value), MJD_DECIMALS)
 
 
 def _q_value(iwv: float, zwd: float) -> float:
