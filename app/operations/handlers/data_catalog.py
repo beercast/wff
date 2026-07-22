@@ -7,6 +7,7 @@ from typing import Any
 
 from app import config as app_config
 from app.domain.exceptions import OperationError
+from app.services.mdata_service import resolve_mdata_directory
 
 
 DATA_FILE_PATTERN = re.compile(r"^(?P<timestamp>\d{10})\.dat$")
@@ -35,6 +36,7 @@ class DataFile:
 def handle(params: dict[str, Any]) -> dict[str, Any]:
     return {
         "result": list_data_files(
+            model=params["model"],
             year=params.get("year"),
             month=params.get("month"),
             day=params.get("day"),
@@ -48,6 +50,7 @@ def handle(params: dict[str, Any]) -> dict[str, Any]:
 
 def list_data_files(
     *,
+    model: str = app_config.DEFAULT_MODEL,
     year: int | None = None,
     month: int | None = None,
     day: int | None = None,
@@ -59,11 +62,12 @@ def list_data_files(
 
     effective_limit = app_config.DATA_OPERATION_DEFAULT_LIMIT if limit is None else limit
     data_dir = app_config.DATA_DIR
-    mdata_dir = data_dir / "mdata"
+    mdata_dir = resolve_mdata_directory(model)
 
     if not mdata_dir.is_dir():
         return {
             "data_dir": str(data_dir),
+            "model": model,
             "mdata_dir": str(mdata_dir),
             "count": 0,
             "files": [],
@@ -92,6 +96,7 @@ def list_data_files(
 
     return {
         "data_dir": str(data_dir),
+        "model": model,
         "mdata_dir": str(mdata_dir),
         "count": len(files),
         "limit": effective_limit,

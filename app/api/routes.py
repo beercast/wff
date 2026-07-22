@@ -7,16 +7,15 @@ from flask import Flask, Response, current_app, jsonify, render_template, reques
 from werkzeug.exceptions import BadRequest
 
 from app import config as app_config
+from app.api.commands import get_command_catalog
 from app.domain.exceptions import InvalidJsonError, InvalidRequestError
-from app.api.legacy_parser import parse_legacy_command, LegacyCommandError
-from app.api.legacy_commands import get_legacy_command_catalog
+from app.services.mdata_service import list_available_models
 
 
 logger = logging.getLogger(__name__)
 
 
 _CREATE_JOB_FIELDS = {"operation", "parameters"}
-_LEGACY_JSON_FIELDS = {"command"}
 
 
 def register_routes(app: Flask) -> None:
@@ -25,9 +24,18 @@ def register_routes(app: Flask) -> None:
     def ui():
         return render_template("ui.html")
 
-    @app.route("/legacy/commands", methods=["GET"])
-    def get_legacy_commands():
-        return jsonify({"commands": get_legacy_command_catalog()}), 200
+    @app.route("/commands", methods=["GET"])
+    def get_commands():
+        return jsonify({"commands": get_command_catalog()}), 200
+
+    @app.route("/models", methods=["GET"])
+    def get_models():
+        return jsonify(
+            {
+                "default_model": app_config.DEFAULT_MODEL,
+                "models": list_available_models(),
+            }
+        ), 200
 
     @app.route("/jobs", methods=["POST"])
     def create_job():
@@ -62,65 +70,6 @@ def register_routes(app: Flask) -> None:
         job_service = current_app.extensions["job_service"]
         plot_bytes = job_service.get_job_plot(job_id)
         return Response(plot_bytes, mimetype="image/png", status=200)
-
-    @app.route("/legacy/command", methods=["POST"])
-    def create_legacy_job():
-        raw_body = request.get_data(cache=True)
-        if not raw_body:
-            raise InvalidRequestError("Request body is missing.")
-
-        if request.is_json:
-            try:
-                payload = request.get_json(force=False, silent=False)
-            except BadRequest as exc:
-                raise InvalidJsonError("Request body must contain valid JSON.") from exc
-
-            if payload is None:
-                raise InvalidJsonError("Request body must contain valid JSON.")
-
-            if not isinstance(payload, dict):
-                raise InvalidRequestError("Request body must be a JSON object.")
-
-            _reject_unexpected_fields(payload, _LEGACY_JSON_FIELDS)
-
-            if "command" not in payload:
-                raise InvalidRequestError("Missing required top-level field 'command'.")
-
-            command = payload["command"]
-            if not isinstance(command, str) or not command.strip():
-                raise InvalidRequestError("Field 'command' must be a non-empty string.")
-
-            command = command.strip()
-        else:
-            command = raw_body.decode().strip()
-            if not command:
-                raise InvalidRequestError("Request body is missing.")
-
-        if len(command) > app_config.MAX_LEGACY_COMMAND_LENGTH:
-            raise InvalidRequestError(
-                "Legacy command is too long. Maximum length is {max_length} characters.".format(
-                    max_length=app_config.MAX_LEGACY_COMMAND_LENGTH
-                )
-            )
-
-        try:
-            parsed = parse_legacy_command(command)
-        except LegacyCommandError as exc:
-            raise InvalidRequestError(exc.message) from exc
-
-        job_service = current_app.extensions["job_service"]
-        metadata = job_service.create_job(
-            operation=parsed["operation"],
-            parameters=parsed["parameters"],
-        )
-        logger.info(
-            "Legacy job accepted: job_id=%s operation=%s command=%s",
-            metadata.job_id,
-            metadata.operation,
-            command,
-        )
-        return jsonify(metadata.to_dict()), 202
-
 
 def _parse_create_job_payload() -> dict[str, Any]:
     raw_body = request.get_data(cache=True)

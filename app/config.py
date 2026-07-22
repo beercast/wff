@@ -58,15 +58,8 @@ PLOT_STORAGE_DIR = _get_path_env(
     BASE_DIR / 'runtime_data' / 'plots',
 )
 
-ATM_SER_PATH = _get_path_env(
-    'ATM_SER_PATH',
-    BASE_DIR / 'octave' / 'scripts' / 'atm_ser',
-)
-
-OCTAVE_BIN = os.getenv('OCTAVE_BIN', 'octave-cli')
-OCTAVE_TIMEOUT_SECONDS = _get_int_env('OCTAVE_TIMEOUT_SECONDS', 30)
-
 DATA_DIR = _get_path_env('DATA_DIR')
+DEFAULT_MODEL = 'wrf'
 
 REDIS_URL = os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/0')
 RQ_QUEUE_NAME = os.getenv('RQ_QUEUE_NAME', 'default')
@@ -78,7 +71,6 @@ FLASK_DEBUG = _get_bool_env('FLASK_DEBUG', False)
 # Application-level hardening defaults. These are intentionally conservative
 # and can be overridden from .env when needed.
 MAX_JSON_BODY_BYTES = _get_int_env('MAX_JSON_BODY_BYTES', 65536)
-MAX_LEGACY_COMMAND_LENGTH = _get_int_env('MAX_LEGACY_COMMAND_LENGTH', 256)
 DATA_OPERATION_DEFAULT_LIMIT = _get_int_env('DATA_OPERATION_DEFAULT_LIMIT', 1000)
 DATA_OPERATION_MAX_LIMIT = _get_int_env('DATA_OPERATION_MAX_LIMIT', 5000)
 LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO').strip().upper() or 'INFO'

@@ -15,11 +15,6 @@ try:
     from app.operations.handlers.opacity import handle as handle_opacity
     from app.operations.handlers.rain import handle as handle_rain
     from app.operations.handlers.tsys import handle as handle_tsys
-    from app.operations.handlers.legacy_passthrough import handle_legacy_iwv
-    from app.operations.handlers.legacy_passthrough import handle_legacy_meteo
-    from app.operations.handlers.legacy_passthrough import handle_legacy_opacity
-    from app.operations.handlers.legacy_passthrough import handle_legacy_rain
-    from app.operations.handlers.legacy_passthrough import handle_legacy_tsys
 except ModuleNotFoundError as exc:
     _IMPORT_ERROR = exc
     _HANDLER_IMPORTS_AVAILABLE = False
@@ -43,11 +38,6 @@ def _build_handler_registry() -> Dict[str, OperationHandler]:
         "opacity": handle_opacity,
         "rain": handle_rain,
         "tsys": handle_tsys,
-        "legacy_iwv": handle_legacy_iwv,
-        "legacy_opacity": handle_legacy_opacity,
-        "legacy_meteo": handle_legacy_meteo,
-        "legacy_rain": handle_legacy_rain,
-        "legacy_tsys": handle_legacy_tsys,
     }
 
 

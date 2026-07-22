@@ -11,9 +11,8 @@ OperationCatalog = Dict[str, OperationSchema]
 
 
 OPERATION_CATALOG: OperationCatalog = {
-
     "data": {
-        "description": "List available legacy data files from DATA_DIR/mdata.",
+        "description": "List available data files for a meteorological model.",
         "produces_result": True,
         "produces_plot": False,
         "required_parameters": {},
@@ -24,6 +23,7 @@ OPERATION_CATALOG: OperationCatalog = {
             "from": "string",
             "to": "string",
             "limit": "integer",
+            "model": "string",
         },
     },
     "iwv": {
@@ -34,7 +34,7 @@ OPERATION_CATALOG: OperationCatalog = {
             "date": "string",
             "hour": "integer",
         },
-        "optional_parameters": {},
+        "optional_parameters": {"model": "string"},
     },
     "meteo": {
         "description": "Execute the native Python implementation of the meteo command.",
@@ -44,7 +44,7 @@ OPERATION_CATALOG: OperationCatalog = {
             "date": "string",
             "hour": "integer",
         },
-        "optional_parameters": {},
+        "optional_parameters": {"model": "string"},
     },
     "opacity": {
         "description": "Execute the native Python implementation of the opacity command.",
@@ -55,7 +55,7 @@ OPERATION_CATALOG: OperationCatalog = {
             "hour": "integer",
             "freq": "float",
         },
-        "optional_parameters": {},
+        "optional_parameters": {"model": "string"},
     },
     "rain": {
         "description": "Execute the native Python implementation of the rain command.",
@@ -65,7 +65,7 @@ OPERATION_CATALOG: OperationCatalog = {
             "date": "string",
             "hour": "integer",
         },
-        "optional_parameters": {},
+        "optional_parameters": {"model": "string"},
     },
     "tsys": {
         "description": "Execute the native Python implementation of the tsys command.",
@@ -79,62 +79,7 @@ OPERATION_CATALOG: OperationCatalog = {
             "eta": "float",
             "trec": "float",
         },
-        "optional_parameters": {},
-    },
-    "legacy_iwv": {
-        "description": "Execute the legacy 'iwv' command through the legacy backend.",
-        "produces_result": True,
-        "produces_plot": False,
-        "required_parameters": {
-            "date": "string",
-            "hour": "integer",
-        },
-        "optional_parameters": {},
-    },
-    "legacy_opacity": {
-        "description": "Execute the legacy 'opacity' command through the legacy backend.",
-        "produces_result": True,
-        "produces_plot": False,
-        "required_parameters": {
-            "date": "string",
-            "hour": "integer",
-            "freq": "float",
-        },
-        "optional_parameters": {},
-    },
-    "legacy_meteo": {
-        "description": "Execute the legacy 'meteo' command through the legacy backend.",
-        "produces_result": True,
-        "produces_plot": False,
-        "required_parameters": {
-            "date": "string",
-            "hour": "integer",
-        },
-        "optional_parameters": {},
-    },
-    "legacy_rain": {
-        "description": "Execute the legacy 'rain' command through the legacy backend.",
-        "produces_result": True,
-        "produces_plot": False,
-        "required_parameters": {
-            "date": "string",
-            "hour": "integer",
-        },
-        "optional_parameters": {},
-    },
-    "legacy_tsys": {
-        "description": "Execute the legacy 'tsys' command through the legacy backend.",
-        "produces_result": True,
-        "produces_plot": False,
-        "required_parameters": {
-            "date": "string",
-            "hour": "integer",
-            "freq": "float",
-            "theta": "float",
-            "eta": "float",
-            "trec": "float",
-        },
-        "optional_parameters": {},
+        "optional_parameters": {"model": "string"},
     },
 }
 

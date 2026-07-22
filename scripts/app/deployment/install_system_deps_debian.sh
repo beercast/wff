@@ -26,7 +26,6 @@ SYSTEM_PACKAGES=(
   python3-venv
   python3-pip
   redis-server
-  octave
 )
 
 while [[ $# -gt 0 ]]; do

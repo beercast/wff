@@ -16,7 +16,7 @@ Supported logical package names:
 
 Notes:
   - This script installs host orchestration dependencies only.
-  - It does not install target/app dependencies such as Redis or Octave.
+  - It does not install target/app dependencies such as Redis.
   - Python module dependencies for smoke tests, such as requests, are installed
     by check_dependencies.sh into the Python interpreter used for smoke tests.
 

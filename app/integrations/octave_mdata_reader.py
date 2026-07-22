@@ -1,4 +1,4 @@
-"""Reader for the Octave binary mdata files used by the legacy backend.
+"""Reader for the Octave binary mdata files used by the application.
 
 This module intentionally supports only the subset of the Octave binary format
 used by the atmospheric ``mdata`` files generated for this application. It is

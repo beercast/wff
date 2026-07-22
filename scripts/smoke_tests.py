@@ -23,23 +23,8 @@ Optional environment variables:
     BASE_URL=http://127.0.0.1:5000
     TIMEOUT_SECONDS=30
     POLL_INTERVAL=1.0
-    LEGACY_DATE=A2026011600
-
-Current expected legacy behavior with LEGACY_DATE=A2026011600:
-    - iwv single point: success
-    - opacity single point: success
-    - meteo single point: success
-    - rain single point: success
-    - tsys single point: success
-    - legacy_iwv single point: success
-    - legacy_iwv series: success
-    - legacy_opacity single point: success
-    - legacy_opacity series: success
-    - legacy_meteo single point: success
-    - legacy_meteo series: success
-    - legacy_rain single point: success
-    - legacy_tsys single point: success
-    - legacy_tsys series: success
+    DATA_TIMESTAMP=2026011600
+    MODEL=wrf
 """
 
 import json
@@ -56,7 +41,8 @@ import requests
 BASE_URL = os.getenv("BASE_URL", "http://127.0.0.1:5000").rstrip("/")
 TIMEOUT_SECONDS = int(os.getenv("TIMEOUT_SECONDS", "30"))
 POLL_INTERVAL = float(os.getenv("POLL_INTERVAL", "1.0"))
-LEGACY_DATE = os.getenv("LEGACY_DATE", "A2026011600")
+DATA_TIMESTAMP = os.getenv("DATA_TIMESTAMP", "2026011600")
+MODEL = os.getenv("MODEL", "wrf").strip().lower()
 
 
 class Color:
@@ -78,7 +64,8 @@ class TestContext:
     base_url: str = BASE_URL
     timeout_seconds: int = TIMEOUT_SECONDS
     poll_interval: float = POLL_INTERVAL
-    legacy_date: str = LEGACY_DATE
+    data_timestamp: str = DATA_TIMESTAMP
+    model: str = MODEL
 
 
 @dataclass
@@ -223,8 +210,9 @@ def test_core_valid_job_lifecycle(ctx: TestContext) -> None:
     payload = {
         "operation": "iwv",
         "parameters": {
-            "date": ctx.legacy_date,
+            "date": ctx.data_timestamp,
             "hour": 1,
+            "model": ctx.model,
         },
     }
 
@@ -284,7 +272,7 @@ def test_native_opacity_single_point_success(ctx: TestContext) -> None:
         ]
     )
 
-    job_id = create_job(ctx, "opacity", {"date": ctx.legacy_date, "hour": 1, "freq": 86.3})
+    job_id = create_job(ctx, "opacity", {"date": ctx.data_timestamp, "hour": 1, "freq": 86.3, "model": ctx.model})
     wait_for_completion(ctx, job_id, expected_final_status="finished")
     result = fetch_result(ctx, job_id)["result"]
     assert_has_keys(result, ["tau_np", "tmean_k"], "opacity result must contain expected keys")
@@ -298,7 +286,7 @@ def test_native_meteo_single_point_success(ctx: TestContext) -> None:
         ]
     )
 
-    job_id = create_job(ctx, "meteo", {"date": ctx.legacy_date, "hour": 1})
+    job_id = create_job(ctx, "meteo", {"date": ctx.data_timestamp, "hour": 1, "model": ctx.model})
     wait_for_completion(ctx, job_id, expected_final_status="finished")
     result = fetch_result(ctx, job_id)["result"]
     assert_has_keys(
@@ -316,7 +304,7 @@ def test_native_rain_single_point_success(ctx: TestContext) -> None:
         ]
     )
 
-    job_id = create_job(ctx, "rain", {"date": ctx.legacy_date, "hour": 1})
+    job_id = create_job(ctx, "rain", {"date": ctx.data_timestamp, "hour": 1, "model": ctx.model})
     wait_for_completion(ctx, job_id, expected_final_status="finished")
     result = fetch_result(ctx, job_id)["result"]
     assert_has_keys(result, ["rain_mm"], "rain result must contain rain_mm")
@@ -333,232 +321,11 @@ def test_native_tsys_single_point_success(ctx: TestContext) -> None:
     job_id = create_job(
         ctx,
         "tsys",
-        {"date": ctx.legacy_date, "hour": 1, "freq": 86.3, "theta": 45.0, "eta": 0.95, "trec": 50.0},
+        {"date": ctx.data_timestamp, "hour": 1, "freq": 86.3, "theta": 45.0, "eta": 0.95, "trec": 50.0, "model": ctx.model},
     )
     wait_for_completion(ctx, job_id, expected_final_status="finished")
     result = fetch_result(ctx, job_id)["result"]
     assert_has_keys(result, ["tsys_k", "tsys2_k"], "tsys result must contain expected keys")
-
-
-def test_legacy_iwv_single_point_success(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job finishes successfully",
-            "result has iwv_mm, ilw_mm, zdd_m, zwd_m, q",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_iwv", {"date": ctx.legacy_date, "hour": 1})
-    wait_for_completion(ctx, job_id, expected_final_status="finished")
-    result = fetch_result(ctx, job_id)["result"]
-    assert_has_keys(result, ["iwv_mm", "ilw_mm", "zdd_m", "zwd_m", "q"], "legacy_iwv single-point result must contain expected keys")
-
-
-def test_legacy_iwv_series_success(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job finishes successfully",
-            "result contains metadata",
-            "result contains non-empty series",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_iwv", {"date": ctx.legacy_date, "hour": 0})
-    wait_for_completion(ctx, job_id, expected_final_status="finished")
-    result = fetch_result(ctx, job_id)["result"]
-    assert_true("metadata" in result, "legacy_iwv series result must contain metadata")
-    assert_true("series" in result, "legacy_iwv series result must contain series")
-    assert_true(isinstance(result["series"], list), "legacy_iwv series must be a list")
-    assert_true(len(result["series"]) > 0, "legacy_iwv series must not be empty")
-
-
-def test_legacy_opacity_single_point_success(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job finishes successfully",
-            "result has tau_np and tmean_k",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_opacity", {"date": ctx.legacy_date, "hour": 1, "freq": 86.3})
-    wait_for_completion(ctx, job_id, expected_final_status="finished")
-    result = fetch_result(ctx, job_id)["result"]
-    assert_has_keys(result, ["tau_np", "tmean_k"], "legacy_opacity single-point result must contain expected keys")
-
-
-def test_legacy_opacity_series_success(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job finishes successfully",
-            "result contains metadata",
-            "result contains non-empty series",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_opacity", {"date": ctx.legacy_date, "hour": 0, "freq": 86.3})
-    wait_for_completion(ctx, job_id, expected_final_status="finished")
-    result = fetch_result(ctx, job_id)["result"]
-    assert_true("metadata" in result, "legacy_opacity series result must contain metadata")
-    assert_true("series" in result, "legacy_opacity series result must contain series")
-    assert_true(isinstance(result["series"], list), "legacy_opacity series must be a list")
-    assert_true(len(result["series"]) > 0, "legacy_opacity series must not be empty")
-
-
-def test_legacy_meteo_single_point_success(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job finishes successfully",
-            "result has all expected meteo keys",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_meteo", {"date": ctx.legacy_date, "hour": 1})
-    wait_for_completion(ctx, job_id, expected_final_status="finished")
-    result = fetch_result(ctx, job_id)["result"]
-    assert_has_keys(
-        result,
-        ["temperature_k", "dew_point_k", "relative_humidity_pct", "pressure_hpa", "u_wind_mps", "v_wind_mps"],
-        "legacy_meteo single-point result must contain expected keys",
-    )
-
-
-def test_legacy_meteo_series_success(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job finishes successfully",
-            "result contains metadata",
-            "result contains non-empty series",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_meteo", {"date": ctx.legacy_date, "hour": 0})
-    wait_for_completion(ctx, job_id, expected_final_status="finished")
-    result = fetch_result(ctx, job_id)["result"]
-    assert_true("metadata" in result, "legacy_meteo series result must contain metadata")
-    assert_true("series" in result, "legacy_meteo series result must contain series")
-    assert_true(isinstance(result["series"], list), "legacy_meteo series must be a list")
-    assert_true(len(result["series"]) > 0, "legacy_meteo series must not be empty")
-
-
-def test_legacy_rain_single_point_success(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job finishes successfully",
-            "result has rain_mm",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_rain", {"date": ctx.legacy_date, "hour": 1})
-    wait_for_completion(ctx, job_id, expected_final_status="finished")
-    result = fetch_result(ctx, job_id)["result"]
-    assert_has_keys(result, ["rain_mm"], "legacy_rain single-point result must contain rain_mm")
-
-
-def test_legacy_file_not_found_expected_failure(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job fails",
-            "structured error exists",
-            "error message mentions file",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_iwv", {"date": "A2099030112", "hour": 1})
-    metadata = wait_for_completion(ctx, job_id, expected_final_status="failed")
-    error_data = metadata.get("error") or {}
-    message = error_data.get("message", "").lower()
-    assert_true(bool(error_data), "File-not-found failure must expose structured error payload")
-    assert_true("file" in message, "File-not-found failure message must mention file")
-
-
-def test_legacy_db_not_found_expected_failure(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job fails",
-            "structured error exists",
-            "backend error message is printed for diagnosis",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_iwv", {"date": "Z2026011600", "hour": 1})
-    metadata = wait_for_completion(ctx, job_id, expected_final_status="failed")
-    error_data = metadata.get("error") or {}
-    assert_true(bool(error_data), "DB-prefix failure must expose structured error payload")
-    assert_true(bool(error_data.get("code")), "DB-prefix failure must expose error.code")
-    message = error_data.get("message", "")
-    step(f"Backend error message: {message}")
-
-
-def test_legacy_epoch_out_of_range_expected_failure(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job fails",
-            "structured error exists",
-        ]
-    )
-
-    job_id = create_job(ctx, "legacy_meteo", {"date": ctx.legacy_date, "hour": 999})
-    metadata = wait_for_completion(ctx, job_id, expected_final_status="failed")
-    error_data = metadata.get("error") or {}
-    assert_true(bool(error_data), "Out-of-range epoch failure must expose structured error payload")
-
-
-def test_invalid_parameters_missing_freq_for_opacity(ctx: TestContext) -> None:
-    print_expectation(["HTTP 400 for missing required parameter freq"])
-
-    step("Send request with missing freq")
-    payload = {"operation": "legacy_opacity", "parameters": {"date": ctx.legacy_date, "hour": 1}}
-    response = post_json(ctx, "/jobs", payload)
-    assert_equal(response.status_code, 400, "Missing freq must be rejected for legacy_opacity")
-
-
-def test_invalid_parameter_type_for_rain(ctx: TestContext) -> None:
-    print_expectation(["HTTP 400 for invalid parameter type"])
-
-    step("Send request with invalid hour type")
-    payload = {"operation": "legacy_rain", "parameters": {"date": ctx.legacy_date, "hour": "uno"}}
-    response = post_json(ctx, "/jobs", payload)
-    assert_equal(response.status_code, 400, "Invalid hour type must be rejected for legacy_rain")
-
-
-def test_legacy_tsys_single_point_success(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job finishes successfully",
-            "result has tsys_k and tsys2_k",
-        ]
-    )
-
-    job_id = create_job(
-        ctx,
-        "legacy_tsys",
-        {"date": ctx.legacy_date, "hour": 1, "freq": 86.3, "theta": 45.0, "eta": 0.95, "trec": 50.0},
-    )
-    wait_for_completion(ctx, job_id, expected_final_status="finished")
-    result = fetch_result(ctx, job_id)["result"]
-    assert_has_keys(result, ["tsys_k", "tsys2_k"], "legacy_tsys single-point result must contain expected keys")
-
-
-def test_legacy_tsys_series_success(ctx: TestContext) -> None:
-    print_expectation(
-        [
-            "job finishes successfully",
-            "result contains metadata",
-            "result contains non-empty series",
-        ]
-    )
-
-    job_id = create_job(
-        ctx,
-        "legacy_tsys",
-        {"date": ctx.legacy_date, "hour": 0, "freq": 86.3, "theta": 45.0, "eta": 0.95, "trec": 50.0},
-    )
-    wait_for_completion(ctx, job_id, expected_final_status="finished")
-    result = fetch_result(ctx, job_id)["result"]
-    assert_true("metadata" in result, "legacy_tsys series result must contain metadata")
-    assert_true("series" in result, "legacy_tsys series result must contain series")
-    assert_true(isinstance(result["series"], list), "legacy_tsys series must be a list")
-    assert_true(len(result["series"]) > 0, "legacy_tsys series must not be empty")
 
 
 
@@ -568,14 +335,15 @@ def test_data_catalog_job_success(ctx: TestContext) -> None:
             "POST /jobs accepts operation=data",
             "data job finishes successfully",
             "result contains a files list",
-            "configured legacy data file is listed when filtered by date",
+            "configured model data file is listed when filtered by date",
         ]
     )
 
-    timestamp = ctx.legacy_date[1:] if ctx.legacy_date.startswith("A") else ctx.legacy_date
-    assert_true(len(timestamp) == 10 and timestamp.isdigit(), "LEGACY_DATE must resolve to a YYYYMMDDHH timestamp")
+    timestamp = ctx.data_timestamp
+    assert_true(len(timestamp) == 10 and timestamp.isdigit(), "DATA_TIMESTAMP must use YYYYMMDDHH format")
 
     parameters = {
+        "model": ctx.model,
         "year": int(timestamp[0:4]),
         "month": int(timestamp[4:6]),
         "day": int(timestamp[6:8]),
@@ -590,6 +358,24 @@ def test_data_catalog_job_success(ctx: TestContext) -> None:
 
     timestamps = [item.get("timestamp") for item in payload["files"] if isinstance(item, dict)]
     assert_true(timestamp in timestamps, f"data operation must include {timestamp}.dat")
+
+
+def test_model_catalog_available(ctx: TestContext) -> None:
+    print_expectation(
+        [
+            "GET /models returns 200",
+            "response contains the default model and available model list",
+            "configured smoke-test model is available",
+        ]
+    )
+
+    step("Fetch model catalog")
+    response = get_json(ctx, "/models")
+    assert_equal(response.status_code, 200, "GET /models must succeed")
+    payload = response.json()
+    assert_has_keys(payload, ["default_model", "models"], "Model catalog must contain expected keys")
+    assert_true(isinstance(payload["models"], list), "Model catalog models must be a list")
+    assert_true(ctx.model in payload["models"], f"Configured model {ctx.model!r} must be available")
 
 
 def test_web_ui_available(ctx: TestContext) -> None:
@@ -649,7 +435,8 @@ def main() -> int:
     print(bold("Smoke test configuration:"))
     print(f"  TIMEOUT_SECONDS={ctx.timeout_seconds}")
     print(f"  POLL_INTERVAL={ctx.poll_interval}")
-    print(f"  LEGACY_DATE={ctx.legacy_date}")
+    print(f"  DATA_TIMESTAMP={ctx.data_timestamp}")
+    print(f"  MODEL={ctx.model}")
 
     tests: List[TestCase] = [
         TestCase(1, "Core API | valid native job lifecycle", test_core_valid_job_lifecycle),
@@ -657,25 +444,12 @@ def main() -> int:
         TestCase(3, "Core API | unknown operation", test_core_unknown_operation),
         TestCase(4, "Core API | job not found", test_core_job_not_found),
         TestCase(5, "Operation | data catalog", test_data_catalog_job_success),
-        TestCase(6, "Web UI | page available", test_web_ui_available),
-        TestCase(7, "Python | opacity single-point success", test_native_opacity_single_point_success),
-        TestCase(8, "Python | meteo single-point success", test_native_meteo_single_point_success),
-        TestCase(9, "Python | rain single-point success", test_native_rain_single_point_success),
-        TestCase(10, "Python | tsys single-point success", test_native_tsys_single_point_success),
-        TestCase(11, "Legacy | iwv single-point success", test_legacy_iwv_single_point_success),
-        TestCase(12, "Legacy | iwv series success", test_legacy_iwv_series_success),
-        TestCase(13, "Legacy | opacity single-point success", test_legacy_opacity_single_point_success),
-        TestCase(14, "Legacy | opacity series success", test_legacy_opacity_series_success),
-        TestCase(15, "Legacy | meteo single-point success", test_legacy_meteo_single_point_success),
-        TestCase(16, "Legacy | meteo series success", test_legacy_meteo_series_success),
-        TestCase(17, "Legacy | rain single-point success", test_legacy_rain_single_point_success),
-        TestCase(18, "Legacy | missing legacy file expected failure", test_legacy_file_not_found_expected_failure),
-        TestCase(19, "Legacy | unsupported DB expected failure", test_legacy_db_not_found_expected_failure),
-        TestCase(20, "Legacy | epoch out-of-range expected failure", test_legacy_epoch_out_of_range_expected_failure),
-        TestCase(21, "Validation | missing freq for legacy_opacity", test_invalid_parameters_missing_freq_for_opacity),
-        TestCase(22, "Validation | invalid hour type for legacy_rain", test_invalid_parameter_type_for_rain),
-        TestCase(23, "Legacy | tsys single-point success", test_legacy_tsys_single_point_success),
-        TestCase(24, "Legacy | tsys series success", test_legacy_tsys_series_success),
+        TestCase(6, "Core API | model catalog", test_model_catalog_available),
+        TestCase(7, "Web UI | page available", test_web_ui_available),
+        TestCase(8, "Python | opacity single-point success", test_native_opacity_single_point_success),
+        TestCase(9, "Python | meteo single-point success", test_native_meteo_single_point_success),
+        TestCase(10, "Python | rain single-point success", test_native_rain_single_point_success),
+        TestCase(11, "Python | tsys single-point success", test_native_tsys_single_point_success),
     ]
 
     passed = 0
