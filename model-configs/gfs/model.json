@@ -1,0 +1,10 @@
+{
+  "model": "gfs",
+  "label": "GFS 0.25",
+  "operations": [
+    "iwv",
+    "opacity",
+    "meteo",
+    "tsys"
+  ]
+}

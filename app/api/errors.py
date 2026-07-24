@@ -15,6 +15,8 @@ from app.domain.exceptions import (
     JobFailedError,
     JobNotFoundError,
     MissingParameterError,
+    ModelNotAvailableError,
+    OperationNotSupportedForModelError,
     PlotNotAvailableError,
     QueueSubmissionError,
     ResultNotAvailableError,
@@ -53,6 +55,20 @@ def register_error_handlers(app: Flask) -> None:
     @app.errorhandler(UnknownOperationError)
     def handle_unknown_operation(error: UnknownOperationError):
         return _build_error_response('UNKNOWN_OPERATION', str(error), 400)
+
+    @app.errorhandler(ModelNotAvailableError)
+    def handle_model_not_available(error: ModelNotAvailableError):
+        return _build_error_response('MODEL_NOT_AVAILABLE', str(error), 400)
+
+    @app.errorhandler(OperationNotSupportedForModelError)
+    def handle_operation_not_supported_for_model(
+        error: OperationNotSupportedForModelError,
+    ):
+        return _build_error_response(
+            'OPERATION_NOT_SUPPORTED_FOR_MODEL',
+            str(error),
+            400,
+        )
 
     @app.errorhandler(InvalidParametersError)
     @app.errorhandler(InvalidParameterTypeError)

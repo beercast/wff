@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import struct
-from typing import Any, BinaryIO
+from typing import Any, Collection
 
 from app.domain.exceptions import OperationExecutionError
 
@@ -22,6 +22,21 @@ _MATRIX_DIMS_MARKER = -2
 
 class OctaveMdataReadError(ValueError):
     """Raised when an Octave mdata file cannot be decoded."""
+
+
+class MissingMdataFieldsError(OctaveMdataReadError):
+    """Raised when an operation requires fields not present in a data file."""
+
+    def __init__(self, fields: Collection[str], operation_name: str) -> None:
+        self.fields = tuple(sorted(fields))
+        self.operation_name = operation_name
+        super().__init__(
+            "Data file is missing field(s) required by operation "
+            "{operation!r}: {fields}.".format(
+                operation=operation_name,
+                fields=", ".join(self.fields),
+            )
+        )
 
 
 @dataclass(frozen=True)
@@ -47,7 +62,12 @@ class MData:
     date: str
 
 
-def read_mdata_file(path: Path | str) -> MData:
+def read_mdata_file(
+    path: Path | str,
+    *,
+    required_fields: Collection[str],
+    operation_name: str,
+) -> MData:
     """Read an Octave binary mdata file.
 
     Args:
@@ -64,10 +84,25 @@ def read_mdata_file(path: Path | str) -> MData:
     try:
         raw = data_path.read_bytes()
         decoded = _OctaveBinaryReader(raw).read_file()
-        return _build_mdata(decoded)
-    except (OSError, OctaveMdataReadError, struct.error, UnicodeDecodeError) as exc:
+        return _build_mdata(
+            decoded,
+            required_fields=frozenset(required_fields),
+            operation_name=operation_name,
+        )
+    except MissingMdataFieldsError as exc:
         raise OperationExecutionError(
-            "Unable to read data file as the expected Octave binary mdata file.",
+            str(exc),
+            code="DATA_FIELDS_MISSING",
+        ) from exc
+    except OSError as exc:
+        raise OperationExecutionError(
+            "Unable to read data file.",
+            code="DATA_FILE_READ_FAILED",
+        ) from exc
+    except (OctaveMdataReadError, struct.error, UnicodeDecodeError) as exc:
+        raise OperationExecutionError(
+            "Unable to read data file as the expected Octave binary mdata file: "
+            f"{exc}",
             code="DATA_FILE_READ_FAILED",
         ) from exc
 
@@ -181,15 +216,20 @@ class _OctaveBinaryReader:
         return self._read(rows * cols).decode("latin1")
 
 
-def _build_mdata(decoded: dict[str, Any]) -> MData:
-    required = {
-        "isok",
-        "nl",
-        "nh",
-        "step",
-        "model",
-        "version",
-        "site",
+def _build_mdata(
+    decoded: dict[str, Any],
+    *,
+    required_fields: frozenset[str],
+    operation_name: str,
+) -> MData:
+    missing = sorted(required_fields - set(decoded))
+    if missing:
+        raise MissingMdataFieldsError(missing, operation_name)
+
+    nl = _integer_value(decoded, "nl")
+    nh = _integer_value(decoded, "nh")
+
+    profile_fields = {
         "prs",
         "tmp",
         "hgt",
@@ -198,39 +238,59 @@ def _build_mdata(decoded: dict[str, Any]) -> MData:
         "uwind",
         "vwind",
         "clwmr",
-        "crain",
-        "date",
     }
-    missing = sorted(required - set(decoded))
-    if missing:
-        raise OctaveMdataReadError("Missing mdata field(s): " + ", ".join(missing))
-
-    nl = int(decoded["nl"])
-    nh = int(decoded["nh"])
-
-    for field in ("prs", "tmp", "hgt", "rh", "dpt", "uwind", "vwind", "clwmr"):
+    for field in sorted(required_fields & profile_fields):
         _ensure_matrix_shape(field, decoded[field], nl, nh)
-    _ensure_matrix_shape("crain", decoded["crain"], 1, nh)
+    if "crain" in required_fields:
+        _ensure_matrix_shape("crain", decoded["crain"], 1, nh)
 
     return MData(
-        isok=float(decoded["isok"]),
+        isok=_float_value(decoded, "isok"),
         nl=nl,
         nh=nh,
-        step=float(decoded["step"]),
-        model=str(decoded["model"]),
-        version=float(decoded["version"]),
-        site=str(decoded["site"]),
-        prs=decoded["prs"],
-        tmp=decoded["tmp"],
-        hgt=decoded["hgt"],
-        rh=decoded["rh"],
-        dpt=decoded["dpt"],
-        uwind=decoded["uwind"],
-        vwind=decoded["vwind"],
-        clwmr=decoded["clwmr"],
-        crain=decoded["crain"],
-        date=str(decoded["date"]),
+        step=_float_value(decoded, "step"),
+        model=str(decoded.get("model", "")),
+        version=_float_value(decoded, "version"),
+        site=str(decoded.get("site", "")),
+        prs=_matrix_value(decoded, "prs"),
+        tmp=_matrix_value(decoded, "tmp"),
+        hgt=_matrix_value(decoded, "hgt"),
+        rh=_matrix_value(decoded, "rh"),
+        dpt=_matrix_value(decoded, "dpt"),
+        uwind=_matrix_value(decoded, "uwind"),
+        vwind=_matrix_value(decoded, "vwind"),
+        clwmr=_matrix_value(decoded, "clwmr"),
+        crain=_matrix_value(decoded, "crain"),
+        date=str(decoded.get("date", "")),
     )
+
+
+def _integer_value(decoded: dict[str, Any], field_name: str) -> int:
+    value = decoded.get(field_name, 0)
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise OctaveMdataReadError(
+            f"Field {field_name!r} is not an integer-compatible scalar."
+        ) from exc
+
+
+def _float_value(decoded: dict[str, Any], field_name: str) -> float:
+    value = decoded.get(field_name, 0.0)
+    try:
+        return float(value)
+    except (TypeError, ValueError) as exc:
+        raise OctaveMdataReadError(
+            f"Field {field_name!r} is not a numeric scalar."
+        ) from exc
+
+
+def _matrix_value(
+    decoded: dict[str, Any],
+    field_name: str,
+) -> list[list[float]]:
+    value = decoded.get(field_name)
+    return value if isinstance(value, list) else []
 
 
 def _ensure_matrix_shape(

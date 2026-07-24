@@ -191,6 +191,38 @@ def fetch_result(ctx: TestContext, job_id: str) -> Dict[str, Any]:
     return data
 
 
+def fetch_model_configurations(ctx: TestContext) -> List[Dict[str, Any]]:
+    response = get_json(ctx, "/models")
+    assert_equal(response.status_code, 200, "GET /models must succeed")
+    payload = response.json()
+    assert_has_keys(
+        payload,
+        ["default_model", "models"],
+        "Model catalog must contain expected keys",
+    )
+    models = payload["models"]
+    assert_true(isinstance(models, list), "Model catalog models must be a list")
+    return models
+
+
+def build_smoke_operation_parameters(
+    operation: str,
+    *,
+    model: str,
+    timestamp: str,
+) -> Dict[str, Any]:
+    parameters: Dict[str, Any] = {
+        "date": timestamp,
+        "hour": 1,
+        "model": model,
+    }
+    if operation in {"opacity", "tsys"}:
+        parameters["freq"] = 86.3
+    if operation == "tsys":
+        parameters.update({"theta": 45.0, "eta": 0.95, "trec": 50.0})
+    return parameters
+
+
 def print_expectation(lines: Iterable[str]) -> None:
     print("Expected:")
     for line in lines:
@@ -304,6 +336,20 @@ def test_native_rain_single_point_success(ctx: TestContext) -> None:
         ]
     )
 
+    configurations = fetch_model_configurations(ctx)
+    selected_model = next(
+        (
+            item
+            for item in configurations
+            if isinstance(item, dict) and item.get("id") == ctx.model
+        ),
+        None,
+    )
+    assert_true(selected_model is not None, f"Configured model {ctx.model!r} must be available")
+    if "rain" not in selected_model.get("operations", []):
+        step(f"Skip rain execution because model {ctx.model!r} does not support it")
+        return
+
     job_id = create_job(ctx, "rain", {"date": ctx.data_timestamp, "hour": 1, "model": ctx.model})
     wait_for_completion(ctx, job_id, expected_final_status="finished")
     result = fetch_result(ctx, job_id)["result"]
@@ -370,12 +416,103 @@ def test_model_catalog_available(ctx: TestContext) -> None:
     )
 
     step("Fetch model catalog")
-    response = get_json(ctx, "/models")
-    assert_equal(response.status_code, 200, "GET /models must succeed")
-    payload = response.json()
-    assert_has_keys(payload, ["default_model", "models"], "Model catalog must contain expected keys")
-    assert_true(isinstance(payload["models"], list), "Model catalog models must be a list")
-    assert_true(ctx.model in payload["models"], f"Configured model {ctx.model!r} must be available")
+    models = fetch_model_configurations(ctx)
+    model_ids = [
+        item.get("id")
+        for item in models
+        if isinstance(item, dict)
+    ]
+    assert_true(ctx.model in model_ids, f"Configured model {ctx.model!r} must be available")
+    for model in models:
+        assert_has_keys(
+            model,
+            ["id", "label", "operations"],
+            "Each model catalog item must contain capability metadata",
+        )
+        assert_true(
+            isinstance(model["operations"], list),
+            "Model operations must be a list",
+        )
+
+
+def test_each_model_executes_a_supported_operation(ctx: TestContext) -> None:
+    print_expectation(
+        [
+            "every available model has at least one supported operation",
+            "every available model has at least one data file",
+            "one declared operation completes for every model",
+        ]
+    )
+
+    for model in fetch_model_configurations(ctx):
+        model_id = model["id"]
+        operations = model["operations"]
+        assert_true(
+            bool(operations),
+            f"Model {model_id!r} must declare at least one operation for this smoke test",
+        )
+
+        data_job_id = create_job(ctx, "data", {"model": model_id, "limit": 1})
+        wait_for_completion(ctx, data_job_id, expected_final_status="finished")
+        data_result = fetch_result(ctx, data_job_id)["result"]
+        files = data_result.get("files", [])
+        assert_true(bool(files), f"Model {model_id!r} must have at least one data file")
+
+        operation = operations[0]
+        timestamp = files[0]["timestamp"]
+        parameters = build_smoke_operation_parameters(
+            operation,
+            model=model_id,
+            timestamp=timestamp,
+        )
+        operation_job_id = create_job(ctx, operation, parameters)
+        wait_for_completion(
+            ctx,
+            operation_job_id,
+            expected_final_status="finished",
+        )
+        fetch_result(ctx, operation_job_id)
+
+
+def test_gfs_rain_is_rejected(ctx: TestContext) -> None:
+    print_expectation(
+        [
+            "GFS is present in the model catalog",
+            "GFS does not declare rain support",
+            "POST /jobs rejects rain for GFS before creating a job",
+        ]
+    )
+
+    gfs = next(
+        (
+            item
+            for item in fetch_model_configurations(ctx)
+            if item.get("id") == "gfs"
+        ),
+        None,
+    )
+    assert_true(gfs is not None, "GFS must be available")
+    assert_true("rain" not in gfs["operations"], "GFS must not support rain")
+
+    response = post_json(
+        ctx,
+        "/jobs",
+        {
+            "operation": "rain",
+            "parameters": {
+                "date": ctx.data_timestamp,
+                "hour": 1,
+                "model": "gfs",
+            },
+        },
+    )
+    assert_equal(response.status_code, 400, "Rain must be rejected for GFS")
+    error = response.json().get("error", {})
+    assert_equal(
+        error.get("code"),
+        "OPERATION_NOT_SUPPORTED_FOR_MODEL",
+        "Unsupported GFS rain request must return a specific error code",
+    )
 
 
 def test_web_ui_available(ctx: TestContext) -> None:
@@ -445,11 +582,13 @@ def main() -> int:
         TestCase(4, "Core API | job not found", test_core_job_not_found),
         TestCase(5, "Operation | data catalog", test_data_catalog_job_success),
         TestCase(6, "Core API | model catalog", test_model_catalog_available),
-        TestCase(7, "Web UI | page available", test_web_ui_available),
-        TestCase(8, "Python | opacity single-point success", test_native_opacity_single_point_success),
-        TestCase(9, "Python | meteo single-point success", test_native_meteo_single_point_success),
-        TestCase(10, "Python | rain single-point success", test_native_rain_single_point_success),
-        TestCase(11, "Python | tsys single-point success", test_native_tsys_single_point_success),
+        TestCase(7, "Models | execute one supported operation", test_each_model_executes_a_supported_operation),
+        TestCase(8, "Models | reject GFS rain", test_gfs_rain_is_rejected),
+        TestCase(9, "Web UI | page available", test_web_ui_available),
+        TestCase(10, "Python | opacity single-point success", test_native_opacity_single_point_success),
+        TestCase(11, "Python | meteo single-point success", test_native_meteo_single_point_success),
+        TestCase(12, "Python | rain single-point success", test_native_rain_single_point_success),
+        TestCase(13, "Python | tsys single-point success", test_native_tsys_single_point_success),
     ]
 
     passed = 0

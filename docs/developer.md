@@ -31,6 +31,7 @@ app/
   services/
     job_service.py
     mdata_service.py
+    model_service.py
     operation_service.py
     queue_service.py
     storage_service.py
@@ -97,17 +98,31 @@ model consistency validation. Data files use this layout:
 {DATA_DIR}/{model}/data/mdata/{timestamp}.dat
 ```
 
-After decoding a file, the service extracts the leading model identifier from
-`mdata.model` and compares it with the requested normalized model. For example,
-the header value `WRF(GFS) V4.2` declares the model `wrf`.
+After decoding a file, the service compares the normalized model directory name
+with the beginning of `mdata.model`. The comparison is case-insensitive. For
+example, `wrf` matches `WRF(GFS) V4.2`, and `gfs` matches `GFS_0p25`.
 
 The `data` operation uses the same model-specific directory but does not decode
 every file while listing the catalog.
 
-`GET /models` scans the immediate children of `DATA_DIR` and returns sorted
-lowercase model names. A directory is included only when its name is a valid
-model identifier and it contains a `data/mdata` directory. The response also
-contains `default_model`, which the web UI selects when that model is available.
+`app/services/model_service.py` loads `{DATA_DIR}/{model}/model.json`. A model is
+available only when its directory name is valid, `data/mdata` exists, and the
+manifest is valid. The manifest model name must match the directory and its
+`operations` list is an explicit allowlist.
+
+`GET /models` returns each model identifier, display label, and supported
+operations. The web UI displays only the uppercase model identifier and
+initially selects `default_model` when it is available. It uses the operation
+list to show only commands supported by the selected model. The API validates
+the same capability before queueing a job, and the worker validates it again
+before execution.
+
+The mdata reader validates fields per operation. Field requirements live in
+`app/services/mdata_service.py`, not in model manifests. A field missing from a
+file therefore affects only operations that use it. For example, a file without
+`crain` can be used by GFS `iwv`, but `rain` requires `crain`.
+
+Ready-to-copy manifests are stored under `model-configs/`.
 
 ## Operation catalog and registry
 
@@ -133,8 +148,10 @@ tsys
 3. Register the handler in `app/operations/registry.py`.
 4. Add operation-specific validation to `app/services/operation_service.py` only
    when symbolic type validation is insufficient.
-5. Add tests and update `docs/user.md`.
-6. Update `scripts/smoke_tests.py` when deployment smoke coverage is required.
+5. Add the operation to the appropriate model manifests.
+6. Add its mdata field requirements when it reads model data.
+7. Add tests and update `docs/user.md`.
+8. Update `scripts/smoke_tests.py` when deployment smoke coverage is required.
 
 A handler receives validated parameters and returns:
 

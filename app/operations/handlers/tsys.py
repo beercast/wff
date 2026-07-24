@@ -19,7 +19,11 @@ METADATA_DECIMALS = 3
 
 
 def handle(params: dict[str, Any]) -> dict[str, Any]:
-    mdata = load_mdata(params["model"], params["date"])
+    mdata = load_mdata(
+        params["model"],
+        params["date"],
+        operation_name="tsys",
+    )
     hour = int(params["hour"])
     freq = float(params["freq"])
     theta = _clamp_theta(float(params["theta"]))

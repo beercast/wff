@@ -154,13 +154,45 @@ Example response:
 ```json
 {
   "default_model": "wrf",
-  "models": ["gfs", "wrf"]
+  "models": [
+    {
+      "id": "gfs",
+      "label": "GFS 0.25",
+      "operations": ["iwv", "opacity", "meteo", "tsys"]
+    },
+    {
+      "id": "wrf",
+      "label": "WRF",
+      "operations": ["iwv", "opacity", "meteo", "rain", "tsys"]
+    }
+  ]
 }
 ```
 
 The web UI at `/ui` loads this catalog and presents the available models in a
-selector. A model is listed when its lowercase directory name is valid and the
-directory contains `data/mdata`.
+selector using their uppercase identifiers. The configured `default_model` is
+selected initially when it is available; otherwise, the first available model
+is selected. The UI shows only the commands supported by the selected model.
+
+A model is available when its lowercase directory name is valid, it contains
+`data/mdata`, and it has a valid `model.json` capability manifest. WRF supports
+all current commands. GFS does not support `rain`.
+
+Direct API requests are subject to the same capability rules. For example,
+requesting `rain` with `"model": "gfs"` returns HTTP 400:
+
+```json
+{
+  "error": {
+    "code": "OPERATION_NOT_SUPPORTED_FOR_MODEL",
+    "message": "Operation 'rain' is not supported by model 'gfs'."
+  }
+}
+```
+
+The model declared inside a data file may contain a version suffix. The selected
+model must match the beginning of that value, ignoring case. Thus `gfs` matches
+`GFS_0p25` and `wrf` matches `WRF(GFS) V4.2`.
 
 The `date` parameter must use the numeric `YYYYMMDDHH` format without a prefix:
 
@@ -249,7 +281,7 @@ print(result)
 | `iwv` | Compute integrated water vapor values. | `date`, `hour` | `model` |
 | `opacity` | Compute atmospheric opacity for a frequency. | `date`, `hour`, `freq` | `model` |
 | `meteo` | Extract meteorological values. | `date`, `hour` | `model` |
-| `rain` | Extract rain information. | `date`, `hour` | `model` |
+| `rain` | Extract rain information when supported by the selected model. | `date`, `hour` | `model` |
 | `tsys` | Estimate system temperature. | `date`, `hour`, `freq`, `theta`, `eta`, `trec` | `model` |
 
 ## Operation examples
