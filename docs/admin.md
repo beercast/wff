@@ -98,8 +98,29 @@ The mounted directory is the application `DATA_DIR` root. Model data must use
 this layout:
 
 ```text
+/dati/{model}/model.json
 /dati/{model}/data/mdata/{timestamp}.dat
 ```
+
+Every model requires a valid `model.json` capability manifest. Ready-to-use
+manifests for the initial WRF and GFS models are provided in:
+
+```text
+model-configs/wrf/model.json
+model-configs/gfs/model.json
+```
+
+Copy each file to the corresponding model directory in the host data directory
+before deploying. For a host data directory at `/home/meteo/data`:
+
+```bash
+cp model-configs/wrf/model.json /home/meteo/data/wrf/model.json
+cp model-configs/gfs/model.json /home/meteo/data/gfs/model.json
+```
+
+A model directory without a valid manifest is ignored by the application. The
+manifest is an allowlist: WRF supports all current atmospheric operations,
+while GFS does not support `rain`.
 
 In NAT mode, the API is exposed through host port forwarding. The default URL is:
 

@@ -14,7 +14,11 @@ MJD_DECIMALS = 3
 
 
 def handle(params: dict[str, Any]) -> dict[str, Any]:
-    mdata = load_mdata(params["model"], params["date"])
+    mdata = load_mdata(
+        params["model"],
+        params["date"],
+        operation_name="meteo",
+    )
     hour = int(params["hour"])
 
     if hour == 0:

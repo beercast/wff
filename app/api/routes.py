@@ -9,7 +9,7 @@ from werkzeug.exceptions import BadRequest
 from app import config as app_config
 from app.api.commands import get_command_catalog
 from app.domain.exceptions import InvalidJsonError, InvalidRequestError
-from app.services.mdata_service import list_available_models
+from app.services.model_service import list_available_models
 
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,10 @@ def register_routes(app: Flask) -> None:
         return jsonify(
             {
                 "default_model": app_config.DEFAULT_MODEL,
-                "models": list_available_models(),
+                "models": [
+                    configuration.to_dict()
+                    for configuration in list_available_models()
+                ],
             }
         ), 200
 

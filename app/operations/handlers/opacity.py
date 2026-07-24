@@ -17,7 +17,11 @@ FREQ_DECIMALS = 3
 
 
 def handle(params: dict[str, Any]) -> dict[str, Any]:
-    mdata = load_mdata(params["model"], params["date"])
+    mdata = load_mdata(
+        params["model"],
+        params["date"],
+        operation_name="opacity",
+    )
     hour = int(params["hour"])
     freq = float(params["freq"])
     tau = _compute_tau_series(mdata, freq)

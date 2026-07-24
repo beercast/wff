@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 import re
 from typing import Any, Dict, Mapping
 
@@ -12,6 +13,8 @@ from app.domain.exceptions import (
     InvalidParametersError,
     InvalidParameterTypeError,
     MissingParameterError,
+    ModelNotAvailableError,
+    OperationNotSupportedForModelError,
     UnexpectedParameterError,
 )
 from app.operations.registry import (
@@ -19,6 +22,10 @@ from app.operations.registry import (
     get_operation_handler as registry_get_operation_handler,
     has_operation,
 )
+from app.services.model_service import ModelManifestError, load_model_configuration
+
+
+logger = logging.getLogger(__name__)
 
 
 _SUPPORTED_TYPES = frozenset({"string", "float", "integer", "datetime_iso8601"})
@@ -93,6 +100,10 @@ def _apply_parameter_constraints(
         parameters["model"] = _normalize_model(
             parameters.get("model", app_config.DEFAULT_MODEL)
         )
+        _validate_model_capability(
+            model=parameters["model"],
+            operation_name=operation_name,
+        )
 
     if operation_name == "data":
         _validate_year(parameters.get("year"), required=False)
@@ -154,6 +165,26 @@ def _normalize_model(value: str) -> str:
             "hyphens, and underscores, and must start with a letter or number."
         )
     return normalized
+
+
+def _validate_model_capability(*, model: str, operation_name: str) -> None:
+    try:
+        configuration = load_model_configuration(model)
+    except ModelManifestError as exc:
+        logger.warning("Rejected unavailable model %s: %s", model, exc)
+        raise ModelNotAvailableError(
+            "Model {model!r} is not available or has invalid configuration.".format(
+                model=model
+            )
+        ) from exc
+
+    if not configuration.supports(operation_name):
+        raise OperationNotSupportedForModelError(
+            "Operation {operation!r} is not supported by model {model!r}.".format(
+                operation=operation_name,
+                model=model,
+            )
+        )
 
 
 def _validate_data_timestamp(parameter_name: str, value: str) -> None:

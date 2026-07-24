@@ -14,7 +14,11 @@ MJD_DECIMALS = 3
 
 
 def handle(params: dict[str, Any]) -> dict[str, Any]:
-    mdata = load_mdata(params["model"], params["date"])
+    mdata = load_mdata(
+        params["model"],
+        params["date"],
+        operation_name="iwv",
+    )
     hour = int(params["hour"])
     iwv, ilw, zdd, zwd = _compute_iwv_series(mdata)
 

@@ -1,0 +1,11 @@
+{
+  "model": "wrf",
+  "label": "WRF",
+  "operations": [
+    "iwv",
+    "opacity",
+    "meteo",
+    "rain",
+    "tsys"
+  ]
+}

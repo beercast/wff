@@ -276,13 +276,13 @@
   <section class="panel">
     <div class="field">
       <label for="command-select">Command</label>
-      <select id="command-select"></select>
+      <select id="command-select" disabled></select>
       <p id="command-description" class="description"></p>
     </div>
 
     <form id="command-form">
       <div id="parameter-fields"></div>
-      <button id="run-button" type="submit">Run command</button>
+      <button id="run-button" type="submit" disabled>Run command</button>
     </form>
   </section>
 
@@ -338,6 +338,7 @@
   const loadDataButtonPeriod = document.getElementById("load-data-button-period");
 
   let commands = [];
+  let models = [];
   let activeCommand = null;
   let pollTimers = new Map();
   let selectedDataTimestamp = "";
@@ -438,7 +439,11 @@
   }
 
   function updateRunButtonState() {
-    runButton.disabled = !dataModel.value || !selectedDataTimestamp;
+    runButton.disabled = (
+      !dataModel.value
+      || !activeCommand
+      || !selectedDataTimestamp
+    );
   }
 
   function setTodayFilters() {
@@ -521,7 +526,11 @@
     const payload = await response.json();
 
     if (!response.ok) {
-      throw new Error(payload.message || `Unable to create job: HTTP ${response.status}`);
+      throw new Error(
+        payload.error?.message
+        || payload.message
+        || `Unable to create job: HTTP ${response.status}`
+      );
     }
 
     if (!payload.job_id) {
@@ -721,22 +730,53 @@
     const payload = await response.json();
     commands = payload.commands || [];
 
+    commandSelect.addEventListener("change", () => {
+      const selected = commands.find((command) => command.name === commandSelect.value);
+      renderCommand(selected);
+    });
+  }
+
+  function selectedModelConfiguration() {
+    return models.find((model) => model.id === dataModel.value) || null;
+  }
+
+  function modelDisplayName(model) {
+    return model.id.toUpperCase();
+  }
+
+  function renderSupportedCommands() {
+    const model = selectedModelConfiguration();
+    const previouslySelectedCommand = commandSelect.value;
+    const supportedOperations = new Set(model?.operations || []);
+    const availableCommands = commands.filter(
+      (command) => supportedOperations.has(command.name)
+    );
+
     commandSelect.innerHTML = "";
-    commands.forEach((command) => {
+    availableCommands.forEach((command) => {
       const option = document.createElement("option");
       option.value = command.name;
       option.textContent = command.label || command.name;
       commandSelect.appendChild(option);
     });
 
-    commandSelect.addEventListener("change", () => {
-      const selected = commands.find((command) => command.name === commandSelect.value);
-      renderCommand(selected);
-    });
-
-    if (commands.length > 0) {
-      renderCommand(commands[0]);
+    if (availableCommands.length === 0) {
+      activeCommand = null;
+      commandSelect.disabled = true;
+      commandDescription.textContent = model
+        ? `No commands are supported by ${modelDisplayName(model)}.`
+        : "Select an available model.";
+      parameterFields.innerHTML = "";
+      updateRunButtonState();
+      return;
     }
+
+    commandSelect.disabled = false;
+    const selectedCommand = availableCommands.find(
+      (command) => command.name === previouslySelectedCommand
+    ) || availableCommands[0];
+    commandSelect.value = selectedCommand.name;
+    renderCommand(selectedCommand);
   }
 
   async function loadModels() {
@@ -753,7 +793,15 @@
     }
 
     const payload = await response.json();
-    const models = Array.isArray(payload.models) ? payload.models : [];
+    models = Array.isArray(payload.models)
+      ? payload.models.filter(
+        (model) => (
+          model
+          && typeof model.id === "string"
+          && Array.isArray(model.operations)
+        )
+      )
+      : [];
     dataModel.innerHTML = "";
 
     if (models.length === 0) {
@@ -773,25 +821,29 @@
       modelHelp.className = "help warning";
       dataHelp.textContent = "A model must be available before data files can be loaded.";
       dataHelp.className = "help warning";
+      renderSupportedCommands();
       updateRunButtonState();
       return false;
     }
 
     models.forEach((model) => {
       const option = document.createElement("option");
-      option.value = model;
-      option.textContent = model;
+      option.value = model.id;
+      option.textContent = modelDisplayName(model);
       dataModel.appendChild(option);
     });
 
-    const defaultModel = models.includes(payload.default_model)
-      ? payload.default_model
-      : models[0];
-    dataModel.value = defaultModel;
+    const defaultModel = models.find(
+      (model) => model.id === payload.default_model
+    ) || models[0];
+    dataModel.value = defaultModel.id;
     dataModel.disabled = false;
     loadDataButtonSingle.disabled = false;
     loadDataButtonPeriod.disabled = false;
-    modelHelp.textContent = `${models.length} model(s) available. Selected model: ${defaultModel}.`;
+    modelHelp.textContent = (
+      `${models.length} model(s) available. Selected model: ${modelDisplayName(defaultModel)}.`
+    );
+    renderSupportedCommands();
     updateRunButtonState();
     return true;
   }
@@ -894,7 +946,11 @@
   dataModeSingle.addEventListener("change", updateDataFilterMode);
   dataModePeriod.addEventListener("change", updateDataFilterMode);
   dataModel.addEventListener("change", () => {
-    modelHelp.textContent = `Selected model: ${dataModel.value}.`;
+    const model = selectedModelConfiguration();
+    modelHelp.textContent = model
+      ? `Selected model: ${modelDisplayName(model)}.`
+      : "No meteorological model is available.";
+    renderSupportedCommands();
     loadDataFiles();
   });
   commandForm.addEventListener("submit", submitCommand);

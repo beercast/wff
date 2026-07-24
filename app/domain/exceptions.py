@@ -68,6 +68,18 @@ class InvalidDateTimeError(InvalidParametersError):
     default_message = 'Invalid datetime value.'
 
 
+class ModelNotAvailableError(InvalidParametersError):
+    """Raised when a requested model has no valid configuration."""
+
+    default_message = 'Model is not available.'
+
+
+class OperationNotSupportedForModelError(InvalidParametersError):
+    """Raised when a model does not support the requested operation."""
+
+    default_message = 'Operation is not supported by the selected model.'
+
+
 class JobNotFoundError(ApplicationError):
     """Raised when a job identifier does not exist."""
 

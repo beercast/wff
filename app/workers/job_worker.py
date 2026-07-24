@@ -11,6 +11,7 @@ from app.domain.exceptions import (
     OperationTimeoutError,
 )
 from app.domain.job_models import JobError, JobMetadata, OperationOutput
+from app.services.model_service import ModelManifestError, load_model_configuration
 from app.services.operation_service import get_operation_handler
 from app.services.storage_service import StorageService
 
@@ -36,6 +37,10 @@ class JobWorker:
         self._storage.update_job_metadata(started_metadata)
 
         try:
+            self._validate_model_capability(
+                operation=operation,
+                validated_parameters=validated_parameters,
+            )
             handler = get_operation_handler(operation)
             raw_output = handler(validated_parameters)
             output = self._validate_output(raw_output)
@@ -90,6 +95,35 @@ class JobWorker:
             raise OperationOutputError("Handler output does not match the internal contract.")
 
         return output
+
+    @staticmethod
+    def _validate_model_capability(
+        *,
+        operation: str,
+        validated_parameters: Dict[str, Any],
+    ) -> None:
+        model = validated_parameters.get("model")
+        if not isinstance(model, str):
+            return
+
+        try:
+            configuration = load_model_configuration(model)
+        except ModelManifestError as exc:
+            raise OperationExecutionError(
+                "Model {model!r} is not available or has invalid configuration.".format(
+                    model=model
+                ),
+                code="MODEL_NOT_AVAILABLE",
+            ) from exc
+
+        if not configuration.supports(operation):
+            raise OperationExecutionError(
+                "Operation {operation!r} is not supported by model {model!r}.".format(
+                    operation=operation,
+                    model=model,
+                ),
+                code="OPERATION_NOT_SUPPORTED_FOR_MODEL",
+            )
 
     def _mark_started(self, metadata: JobMetadata) -> JobMetadata:
         return JobMetadata(
