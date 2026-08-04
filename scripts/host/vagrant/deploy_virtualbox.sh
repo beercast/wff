@@ -13,6 +13,8 @@ VM_STATIC_NETMASK="${VM_STATIC_NETMASK:-}"
 VM_STATIC_GATEWAY="${VM_STATIC_GATEWAY:-}"
 VM_STATIC_DNS="${VM_STATIC_DNS:-}"
 RUN_SMOKE_TESTS="${RUN_SMOKE_TESTS:-1}"
+API_READY_TIMEOUT_SECONDS="${API_READY_TIMEOUT_SECONDS:-60}"
+API_READY_POLL_INTERVAL="${API_READY_POLL_INTERVAL:-1}"
 HOST_SMOKE_VENV="${HOST_SMOKE_VENV:-${PROJECT_ROOT}/.deployment/host-smoke-venv}"
 SMOKE_TEST_PYTHON="${SMOKE_TEST_PYTHON:-}"
 VAGRANT_ENV_FILE="${PROJECT_ROOT}/.deployment/vagrant.env"
@@ -51,6 +53,10 @@ Environment variables:
   VM_CPUS            VM CPU count. Default: 2
   RUN_SMOKE_TESTS    Run host-side smoke tests after deployment. Default: 1
                      Set to 0 to skip.
+  API_READY_TIMEOUT_SECONDS
+                     Maximum wait for the API before smoke tests. Default: 60
+  API_READY_POLL_INTERVAL
+                     API readiness polling interval in seconds. Default: 1
   SMOKE_TEST_PYTHON  Optional Python interpreter for smoke tests.
   HOST_SMOKE_VENV    Host virtualenv created when the system Python cannot
                      import requests and the user agrees to create it.
@@ -339,6 +345,7 @@ EOF_ENV
 run_host_smoke_tests() {
   local python_bin=""
   local base_url=""
+  local readiness_url=""
 
   [[ -f "${PROJECT_ROOT}/scripts/smoke_tests.py" ]] || fail "Smoke test script not found: ${PROJECT_ROOT}/scripts/smoke_tests.py"
 
@@ -348,6 +355,17 @@ run_host_smoke_tests() {
     warn "Host-side smoke tests skipped."
     return 0
   fi
+
+  readiness_url="${base_url%/}/commands"
+  ok "Waiting for API readiness: ${readiness_url}"
+  if ! wait_for_api_ready \
+    "${python_bin}" \
+    "${readiness_url}" \
+    "${API_READY_TIMEOUT_SECONDS}" \
+    "${API_READY_POLL_INTERVAL}"; then
+    fail "The API did not become ready; smoke tests were not started."
+  fi
+  ok "API readiness check passed"
 
   ok "Running host-side smoke tests with: ${python_bin}"
   ok "Smoke test base URL: ${base_url}"

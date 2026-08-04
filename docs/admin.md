@@ -326,6 +326,20 @@ http://192.168.140.45:5000
 
 VM deployment and VM app reinstall run host-side smoke tests by default.
 
+During a new VM installation, deployment polls the API `/commands` endpoint
+before starting the complete smoke-test suite. The suite starts only after the
+endpoint returns HTTP 200. The readiness timeout defaults to 60 seconds and the
+polling interval defaults to one second. They can be changed with:
+
+```bash
+API_READY_TIMEOUT_SECONDS=120 \
+API_READY_POLL_INTERVAL=2 \
+./admin.sh install
+```
+
+If the timeout expires, installation fails with the last readiness result and
+the smoke-test suite is not started.
+
 Disable them with:
 
 ```bash

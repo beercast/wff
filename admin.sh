@@ -40,6 +40,10 @@ Common VirtualBox variables:
   VM_STATIC_DNS      Static VM DNS server. Default: 192.168.110.11
   RUN_SMOKE_TESTS    Run host-side smoke tests after VM deployment. Default: 1
                      Set to 0 to skip.
+  API_READY_TIMEOUT_SECONDS
+                     Maximum wait for the API before smoke tests. Default: 60
+  API_READY_POLL_INTERVAL
+                     API readiness polling interval in seconds. Default: 1
 
 Examples:
   ./admin.sh install
