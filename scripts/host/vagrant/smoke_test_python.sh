@@ -173,3 +173,60 @@ select_or_prepare_smoke_test_python() {
   _host_warn "python3 was not found. Host-side smoke tests will be skipped."
   return 1
 }
+
+# Wait until an HTTP endpoint returns status 200 before starting smoke tests.
+wait_for_api_ready() {
+  local python_bin="${1:?Python interpreter is required}"
+  local readiness_url="${2:?Readiness URL is required}"
+  local timeout_seconds="${3:?Readiness timeout is required}"
+  local poll_interval="${4:?Readiness poll interval is required}"
+
+  "${python_bin}" - "${readiness_url}" "${timeout_seconds}" "${poll_interval}" <<'PY'
+import sys
+import time
+
+import requests
+
+
+readiness_url = sys.argv[1]
+timeout_seconds = float(sys.argv[2])
+poll_interval = float(sys.argv[3])
+
+if timeout_seconds <= 0:
+    raise SystemExit("Readiness timeout must be greater than zero.")
+if poll_interval <= 0:
+    raise SystemExit("Readiness poll interval must be greater than zero.")
+
+deadline = time.monotonic() + timeout_seconds
+last_result = "No request was completed."
+
+while True:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        break
+
+    try:
+        response = requests.get(
+            readiness_url,
+            timeout=min(5.0, max(0.1, remaining)),
+        )
+        if response.status_code == 200:
+            raise SystemExit(0)
+        last_result = f"HTTP {response.status_code}"
+    except requests.RequestException as exc:
+        last_result = str(exc)
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        break
+    time.sleep(min(poll_interval, remaining))
+
+print(
+    f"API readiness check timed out after {timeout_seconds:g} seconds: "
+    f"{readiness_url}",
+    file=sys.stderr,
+)
+print(f"Last readiness result: {last_result}", file=sys.stderr)
+raise SystemExit(1)
+PY
+}
