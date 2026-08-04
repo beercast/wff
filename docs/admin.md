@@ -16,34 +16,44 @@ The main entrypoint is:
 
 ## Deployment menu
 
-The interactive menu is organized by installation scenario:
+Run the administration menu as your normal user:
+
+```bash
+./admin.sh
+```
+
+Do not run the entire script through `sudo`. The guided workflows request
+`sudo` internally only for host provisioning and systemd operations.
+
+The interactive VM menu separates installation from lifecycle control:
 
 ```text
 Meteo application administration
 ================================
 
-VirtualBox / Vagrant installation
----------------------------------
-  1) Deploy to VirtualBox VM
-  2) Reinstall app inside existing VM
-  3) Fresh VirtualBox VM deployment
-  4) Start existing VM
-  5) Stop existing VM
-  6) Provision host for shared VM management
-  7) Unprovision host
+Installation
+------------
+  1) Install VM environment
+  2) Uninstall VM environment
+  3) Update application
 
-Local machine installation
---------------------------
-  8) Deploy locally
+VM control
+----------
+  4) Status
+  5) Start VM
+  6) Stop VM
+  7) Restart VM
 
 Other
 -----
   0) Exit
 ```
 
-The host provisioning options are inside the VirtualBox / Vagrant section
-because they are only needed for VM-based deployments. They are not part of a
-local machine installation.
+The local installation workflow remains available in direct mode:
+
+```bash
+./admin.sh local
+```
 
 ## VirtualBox / Vagrant installation
 
@@ -56,30 +66,36 @@ Required host tools:
 - Vagrant;
 - Python 3 for host-side smoke tests.
 
-### Deploy to VirtualBox VM
+### Install VM environment
 
-Interactive mode:
-
-```bash
-./admin.sh
-```
-
-Then select:
-
-```text
-1) Deploy to VirtualBox VM
-```
-
-Alternatively, you can use direct mode:
+Select option 1 from `./admin.sh`, or use direct mode:
 
 ```bash
-./admin.sh virtualbox
+./admin.sh install
 ```
 
-The deployment shuts down any existing VM first, then creates or starts the VM,
-configures it, installs the application inside the VM, enables the application
-services inside the VM, starts them, and runs host-side smoke tests unless
-disabled.
+This is the only required first-installation command. It performs the operations
+in the correct order:
+
+1. inspect existing host, Vagrant, VirtualBox, and systemd state;
+2. ask for confirmation;
+3. provision the host through `sudo`;
+4. return to the normal user context;
+5. deploy the VM as the technical user, normally `meteo-vm`;
+6. enable and activate `meteo-vm.service`;
+7. validate ownership and runtime state;
+8. run smoke tests.
+
+The administrator does not log in as `meteo-vm`. The script switches to that
+account only for Vagrant and VirtualBox operations.
+
+If existing or partial state is found, the installer reports the Vagrant creator
+UID, configured technical-user UID, VM UUIDs, owners, and systemd state. It asks
+before removing anything. Installation never performs an unconditional cleanup.
+
+If a VM was created before host provisioning, its creator UID will not match
+`meteo-vm`. Select the clean reinstall when prompted. The installer also detects
+same-name VM registrations belonging to the interactive and technical users.
 
 The deployment asks for the host data directory. Example:
 
@@ -128,172 +144,132 @@ In NAT mode, the API is exposed through host port forwarding. The default URL is
 http://127.0.0.1:5000
 ```
 
-### Reinstall app inside existing VM
+### Uninstall VM environment
 
-Use this when the VM already exists and only the application must be reinstalled
-from the current checkout.
-
-Interactive mode:
+Select option 2, or use:
 
 ```bash
-./admin.sh
+./admin.sh uninstall
 ```
 
-Then select:
+The workflow lists every destructive target and asks for confirmation. It
+removes only project-owned VM environment artifacts:
+
+- `meteo-vm.service`;
+- exact `meteo-vagrant` registrations identified by owner and UUID;
+- their VirtualBox disks after confirmation;
+- project `.vagrant` state;
+- host provisioning state under `.deployment`.
+
+The technical user is removed only after a separate confirmation, and only when
+it owns no remaining VirtualBox VMs or processes.
+
+Uninstall never removes:
+
+- the Git checkout;
+- `DATA_DIR` or meteorological data;
+- unrelated VirtualBox VMs;
+- unrelated services, users, or files.
+
+### Update application
+
+Update the Git checkout manually, then select option 3 or run:
+
+```bash
+./admin.sh update
+```
+
+This operation verifies the existing VM ownership, starts the VM through
+systemd when required, reinstalls the application from the current checkout,
+restarts the application services, and runs smoke tests.
+
+It does not run `git fetch`, `git pull`, `git merge`, `git switch`, or modify the
+working tree. The deployed local commit is reported when the checkout is a Git
+repository.
+
+## VM control
+
+After installation, use the host systemd service for all VM lifecycle actions.
+This keeps systemd state consistent with the real VirtualBox state.
+
+### Status
+
+```bash
+./admin.sh status
+```
+
+Status is read-only and displays:
+
+- project root and interactive user;
+- technical user and UID;
+- stored Vagrant creator UID and VM UUID;
+- VirtualBox registration, owner, configuration path, and VM state;
+- duplicate same-name VMs;
+- systemd loaded, enabled, and active state;
+- API reachability when the VM is running.
+
+It exits with a non-zero status when the installation is inconsistent.
+
+### Start VM
+
+Select option 5, or run:
+
+```bash
+./admin.sh start
+```
+
+The command validates the installation, starts `meteo-vm.service`, and waits for
+the VM to reach the running state.
+
+### Stop VM
+
+Select option 6, or run:
+
+```bash
+./admin.sh stop
+```
+
+The command stops `meteo-vm.service` and waits for the VM to halt. It is
+idempotent when the VM is already stopped.
+
+### Restart VM
+
+Select option 7, or run:
+
+```bash
+./admin.sh restart
+```
+
+The command restarts the VM through `meteo-vm.service`. It does not reprovision
+the VM or reinstall the application.
+
+## Privileges and shared administration
+
+The installation uses a stable technical user, normally `meteo-vm`, so every
+authorized administrator manages the same VirtualBox registration. There is no
+hardcoded personal administrator account.
+
+```bash
+sudo -l -U USERNAME
+```
+
+An authorized administrator must be able to run commands as `meteo-vm`. A
+direct verification from that user's session is:
+
+```bash
+sudo -H -u meteo-vm env id
+sudo -H -u meteo-vm env vagrant --version
+```
+
+The shared project group defaults to:
 
 ```text
-2) Reinstall app inside existing VM
+sviluppo
 ```
 
-Alternatively, you can use direct mode:
-
-```bash
-./admin.sh vm-reinstall
-```
-
-The reinstall procedure shuts down the VM first, starts it again without
-provisioning, and reinstalls the application inside it.
-
-### Fresh VirtualBox VM deployment
-
-Use this when the existing Vagrant VM must be destroyed and recreated from
-scratch.
-
-Interactive mode:
-
-```bash
-./admin.sh
-```
-
-Then select:
-
-```text
-3) Fresh VirtualBox VM deployment
-```
-
-Alternatively, you can use direct mode:
-
-```bash
-./admin.sh vm-fresh
-```
-
-This is destructive for the Vagrant VM associated with the current project. The
-script asks for confirmation before destroying the VM. The procedure shuts down
-the VM before destroying it.
-
-If the normal Vagrant destruction fails because the VirtualBox machine is
-inaccessible, the procedure can recover the damaged registration automatically.
-The recovery is limited to the `meteo-vagrant` machine and verifies its UUID and
-registered configuration path before removing files. It will not restart the
-user's VirtualBox service while any other VM is running; in that case, stop the
-other VMs and run the fresh deployment again.
-
-### Start existing VM
-
-Interactive mode:
-
-```bash
-./admin.sh
-```
-
-Then select:
-
-```text
-4) Start existing VM
-```
-
-Alternatively, you can use direct mode:
-
-```bash
-./admin.sh vm-start
-```
-
-This starts the existing VM without provisioning it again. When the VM is up,
-the services inside the VM are expected to start automatically, making the API
-available again.
-
-### Stop existing VM
-
-Interactive mode:
-
-```bash
-./admin.sh
-```
-
-Then select:
-
-```text
-5) Stop existing VM
-```
-
-Alternatively, you can use direct mode:
-
-```bash
-./admin.sh vm-stop
-```
-
-This shuts down the existing VM.
-
-### Provision host for shared VM management
-
-Use this option on a shared host where the VM should be owned and managed by a
-single technical Linux user.
-
-Interactive mode:
-
-```bash
-./admin.sh
-```
-
-Then select:
-
-```text
-6) Provision host for shared VM management
-```
-
-Alternatively, you can use direct mode:
-
-```bash
-sudo ./admin.sh host-provision
-```
-
-This option prepares the host for VM management. It can configure the technical
-Vagrant user, shared permissions, local deployment state, and optional VM
-autostart at host boot.
-
-The provisioning prompt uses this shared directory as the default:
-
-```text
-/wff
-```
-
-Run this option with `sudo`.
-
-### Unprovision host
-
-Interactive mode:
-
-```bash
-./admin.sh
-```
-
-Then select:
-
-```text
-7) Unprovision host
-```
-
-Alternatively, you can use direct mode:
-
-```bash
-sudo ./admin.sh host-unprovision
-```
-
-This removes host provisioning artifacts, including the host-side VM autostart
-service and the local Vagrant run-user configuration. The technical user is kept
-by default.
-
-Run this option with `sudo`.
+Group membership grants project file access but does not itself grant sudo
+authorization. Host sudo policy remains under the system administrator's
+control.
 
 ## VM network configuration
 
@@ -318,7 +294,7 @@ RUN_SMOKE_TESTS
 Example NAT deployment with a custom host port:
 
 ```bash
-HOST_DATA_DIR=/home/meteo/data HOST_APP_PORT=5001 ./admin.sh virtualbox
+HOST_DATA_DIR=/home/meteo/data HOST_APP_PORT=5001 ./admin.sh install
 ```
 
 The API is then reachable at:
@@ -333,7 +309,7 @@ Example static network deployment:
 HOST_DATA_DIR=/home/meteo/data \
 VM_NETWORK_MODE=static \
 VM_STATIC_IP=192.168.140.45 \
-./admin.sh virtualbox
+./admin.sh install
 ```
 
 With the static network example above, the API is reachable at:
@@ -349,8 +325,8 @@ VM deployment and VM app reinstall run host-side smoke tests by default.
 Disable them with:
 
 ```bash
-RUN_SMOKE_TESTS=0 ./admin.sh virtualbox
-RUN_SMOKE_TESTS=0 ./admin.sh vm-reinstall
+RUN_SMOKE_TESTS=0 ./admin.sh install
+RUN_SMOKE_TESTS=0 ./admin.sh update
 ```
 
 Run smoke tests manually against a reachable API:
@@ -364,19 +340,7 @@ BASE_URL=http://192.168.140.45:5000 python scripts/smoke_tests.py
 Use local installation when the application must run directly on the current
 Debian, Ubuntu, or Linux Mint machine.
 
-Interactive mode:
-
-```bash
-./admin.sh
-```
-
-Then select:
-
-```text
-8) Deploy locally
-```
-
-Alternatively, you can use direct mode:
+Use direct mode:
 
 ```bash
 ./admin.sh local
@@ -475,7 +439,7 @@ journalctl -u meteo-app -n 100 --no-pager
 Check that the VM is running:
 
 ```bash
-./admin.sh vm-start
+./admin.sh start
 ```
 
 Then verify the configured URL and port. In NAT mode, check `HOST_APP_PORT` and

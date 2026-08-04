@@ -4,6 +4,9 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 RUN_SMOKE_TESTS="${RUN_SMOKE_TESTS:-1}"
 HOST_APP_PORT="${HOST_APP_PORT:-}"
+HOST_APP_IP="${HOST_APP_IP:-}"
+VM_NETWORK_MODE="${VM_NETWORK_MODE:-}"
+VM_STATIC_IP="${VM_STATIC_IP:-}"
 HOST_SMOKE_VENV="${HOST_SMOKE_VENV:-${PROJECT_ROOT}/.deployment/host-smoke-venv}"
 SMOKE_TEST_PYTHON="${SMOKE_TEST_PYTHON:-}"
 VAGRANT_ENV_FILE="${PROJECT_ROOT}/.deployment/vagrant.env"
@@ -81,6 +84,8 @@ load_saved_vagrant_env() {
     source "${VAGRANT_ENV_FILE}"
   fi
   HOST_APP_PORT="${HOST_APP_PORT:-5000}"
+  HOST_APP_IP="${HOST_APP_IP:-127.0.0.1}"
+  VM_NETWORK_MODE="${VM_NETWORK_MODE:-nat}"
 }
 
 require_command() {
@@ -89,7 +94,15 @@ require_command() {
 
 run_host_smoke_tests() {
   local python_bin=""
-  local base_url="http://127.0.0.1:${HOST_APP_PORT}"
+  local base_url=""
+
+  if [[ "${VM_NETWORK_MODE}" == "static" ]]; then
+    [[ -n "${VM_STATIC_IP}" ]] || fail "VM_STATIC_IP is required for static network smoke tests."
+    base_url="http://${VM_STATIC_IP}:5000"
+  else
+    [[ "${HOST_APP_IP}" == "0.0.0.0" ]] && HOST_APP_IP="127.0.0.1"
+    base_url="http://${HOST_APP_IP}:${HOST_APP_PORT}"
+  fi
 
   [[ -f "${PROJECT_ROOT}/scripts/smoke_tests.py" ]] || fail "Smoke test script not found: ${PROJECT_ROOT}/scripts/smoke_tests.py"
 
@@ -111,11 +124,9 @@ load_saved_vagrant_env
 
 cd "${PROJECT_ROOT}"
 
-ok "Stopping existing VirtualBox VM before reinstall, if any"
-bash "${VAGRANT_RUNNER}" halt || true
-
-ok "Starting the VM without provisioning"
-bash "${VAGRANT_RUNNER}" up --no-provision
+if ! bash "${VAGRANT_RUNNER}" status --machine-readable | grep -q ',state,running$'; then
+  fail "The VM is not running. Start it through ./admin.sh start before reinstalling the application."
+fi
 
 ok "Removing the existing application installation inside the VM"
 bash "${VAGRANT_RUNNER}" ssh -c 'set -euo pipefail
@@ -130,7 +141,12 @@ ok "Reprovisioning the application inside the existing VM"
 bash "${VAGRANT_RUNNER}" provision
 
 ok "Application reinstall inside the existing VM completed"
-ok "API should be reachable from the host at: http://127.0.0.1:${HOST_APP_PORT}"
+if [[ "${VM_NETWORK_MODE}" == "static" ]]; then
+  ok "API should be reachable from the host at: http://${VM_STATIC_IP}:5000"
+else
+  [[ "${HOST_APP_IP}" == "0.0.0.0" ]] && HOST_APP_IP="127.0.0.1"
+  ok "API should be reachable from the host at: http://${HOST_APP_IP}:${HOST_APP_PORT}"
+fi
 
 if is_false "${RUN_SMOKE_TESTS}"; then
   ok "Host-side smoke tests skipped because RUN_SMOKE_TESTS=${RUN_SMOKE_TESTS}"

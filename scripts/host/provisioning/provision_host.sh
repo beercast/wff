@@ -28,8 +28,9 @@ Options:
   -y, --yes                Use defaults and do not ask confirmation where possible.
   -h, --help               Show this help message.
 
-This script must be run with sudo. Normal deployment should still be run without sudo:
-  ./admin.sh virtualbox
+This is a low-level script that must be run with sudo. For normal guided setup,
+run the following command as a normal user instead:
+  ./admin.sh install
 USAGE
 }
 
