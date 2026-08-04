@@ -291,6 +291,10 @@ VM_STATIC_DNS
 RUN_SMOKE_TESTS
 ```
 
+For a new deployment, the default host data directory is `/wff` and the
+default VM network mode is `static`. Previously saved values and explicitly
+provided environment variables take precedence over these defaults.
+
 Example NAT deployment with a custom host port:
 
 ```bash

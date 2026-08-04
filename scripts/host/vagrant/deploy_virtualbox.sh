@@ -32,13 +32,13 @@ Options:
   -h, --help  Show this help message.
 
 Environment variables:
-  HOST_DATA_DIR      Required unless provided interactively or saved in
-                     .deployment/vagrant.env. Data directory on host.
+  HOST_DATA_DIR      Host data directory. Default: /wff. A saved value in
+                     .deployment/vagrant.env takes precedence.
   GUEST_DATA_DIR     Directory where host data are mounted in the VM. Default: /dati
   HOST_APP_PORT      Host port forwarded to guest port 5000. Default: 5000
   HOST_APP_IP        Host IP where the forwarded app port is exposed in NAT mode.
                      Default: 127.0.0.1. Use 0.0.0.0 to listen on all host IPs.
-  VM_NETWORK_MODE    VM network mode: nat or static. Default: nat
+  VM_NETWORK_MODE    VM network mode: nat or static. Default: static
   VM_BRIDGE_INTERFACE
                      Optional host network interface used by Vagrant public_network.
   VM_STATIC_IP       Static VM IP used when VM_NETWORK_MODE=static.
@@ -174,7 +174,7 @@ ask_vm_network_mode() {
   fi
 
   if [[ ! -t 0 ]]; then
-    VM_NETWORK_MODE="nat"
+    VM_NETWORK_MODE="static"
     return 0
   fi
 
@@ -186,8 +186,8 @@ How should the VM network be configured?
 
 PROMPT
 
-  read -r -p "Select an option [1]: " selected_mode
-  selected_mode="${selected_mode:-1}"
+  read -r -p "Select an option [2]: " selected_mode
+  selected_mode="${selected_mode:-2}"
 
   case "${selected_mode}" in
     1)
@@ -365,9 +365,10 @@ fi
 
 if [[ -z "${HOST_DATA_DIR}" ]]; then
   if [[ -t 0 ]]; then
-    read -r -p "Host data directory to mount in the VM: " HOST_DATA_DIR
+    read -r -p "Host data directory to mount in the VM [/wff]: " HOST_DATA_DIR
+    HOST_DATA_DIR="${HOST_DATA_DIR:-/wff}"
   else
-    fail "HOST_DATA_DIR is required in non-interactive mode."
+    HOST_DATA_DIR="/wff"
   fi
 fi
 

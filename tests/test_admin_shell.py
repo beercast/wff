@@ -56,6 +56,31 @@ def test_admin_menu_separates_installation_and_vm_control() -> None:
     assert "7) Restart VM" in result.stdout
 
 
+def test_admin_help_documents_vm_installation_defaults() -> None:
+    result = _run(["bash", str(ADMIN_SCRIPT), "help"])
+
+    assert result.returncode == 0
+    assert (
+        "HOST_DATA_DIR      Host data directory mounted in the VM. Default: /wff."
+        in result.stdout
+    )
+    assert (
+        "VM_NETWORK_MODE    VM network mode: nat or static. Default: static"
+        in result.stdout
+    )
+
+
+def test_virtualbox_deployment_prompts_use_requested_defaults() -> None:
+    deploy_script = (
+        PROJECT_ROOT / "scripts" / "host" / "vagrant" / "deploy_virtualbox.sh"
+    ).read_text()
+
+    assert 'read -r -p "Host data directory to mount in the VM [/wff]: "' in deploy_script
+    assert 'HOST_DATA_DIR="${HOST_DATA_DIR:-/wff}"' in deploy_script
+    assert 'read -r -p "Select an option [2]: "' in deploy_script
+    assert 'selected_mode="${selected_mode:-2}"' in deploy_script
+
+
 @pytest.mark.parametrize(
     ("target", "expected_command"),
     [
