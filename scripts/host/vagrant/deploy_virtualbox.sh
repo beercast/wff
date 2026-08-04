@@ -57,11 +57,11 @@ Environment variables:
                      Default: .deployment/host-smoke-venv
 
 Examples:
-  HOST_DATA_DIR=/home/marco/wrf/data ./admin.sh virtualbox
-  HOST_DATA_DIR=/home/marco/wrf/data HOST_APP_PORT=5001 ./admin.sh virtualbox
-  HOST_DATA_DIR=/home/marco/wrf/data VM_NETWORK_MODE=nat HOST_APP_IP=192.168.1.50 ./admin.sh virtualbox
-  HOST_DATA_DIR=/home/marco/wrf/data VM_NETWORK_MODE=static VM_STATIC_IP=192.168.140.45 ./admin.sh virtualbox
-  HOST_DATA_DIR=/home/marco/wrf/data RUN_SMOKE_TESTS=0 ./admin.sh virtualbox
+  HOST_DATA_DIR=/home/marco/wrf/data ./admin.sh install
+  HOST_DATA_DIR=/home/marco/wrf/data HOST_APP_PORT=5001 ./admin.sh install
+  HOST_DATA_DIR=/home/marco/wrf/data VM_NETWORK_MODE=nat HOST_APP_IP=192.168.1.50 ./admin.sh install
+  HOST_DATA_DIR=/home/marco/wrf/data VM_NETWORK_MODE=static VM_STATIC_IP=192.168.140.45 ./admin.sh install
+  HOST_DATA_DIR=/home/marco/wrf/data RUN_SMOKE_TESTS=0 ./admin.sh install
 
 The selected host data directory and VM network configuration are saved in
 .deployment/vagrant.env so that later commands such as `vagrant up` can reuse

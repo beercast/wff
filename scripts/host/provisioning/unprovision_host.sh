@@ -101,6 +101,9 @@ remove_vagrant_user_env_file() {
 }
 
 maybe_remove_run_user() {
+  local registered_vms=""
+  local active_processes=""
+
   case "${REMOVE_USER}" in
     1|yes|YES|true|TRUE)
       ;;
@@ -135,6 +138,19 @@ EOF_WARN
   if ! id "${RUN_USER}" >/dev/null 2>&1; then
     ok "Technical Vagrant user does not exist: ${RUN_USER}"
     return 0
+  fi
+
+  if command -v VBoxManage >/dev/null 2>&1; then
+    registered_vms="$(runuser -u "${RUN_USER}" -- env HOME="$(getent passwd "${RUN_USER}" | cut -d: -f6)" VBoxManage list vms 2>/dev/null || true)"
+    if [[ -n "${registered_vms}" ]]; then
+      printf '%s\n' "${registered_vms}" >&2
+      fail "Refusing to remove ${RUN_USER}: VirtualBox VMs are still registered for this user."
+    fi
+  fi
+
+  active_processes="$(pgrep -u "${RUN_USER}" 2>/dev/null || true)"
+  if [[ -n "${active_processes}" ]]; then
+    fail "Refusing to remove ${RUN_USER}: processes are still running for this user (${active_processes//$'\n'/,})."
   fi
 
   ok "Removing technical Vagrant user and home directory: ${RUN_USER}"

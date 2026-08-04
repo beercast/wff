@@ -2,21 +2,22 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOST_DEP_CHECK="${PROJECT_ROOT}/scripts/host/vagrant/check_dependencies.sh"
-VAGRANT_RUNNER="${PROJECT_ROOT}/scripts/host/vagrant/run_vagrant_command.sh"
 HOST_PROVISIONER="${PROJECT_ROOT}/scripts/host/provisioning/provision_host.sh"
 HOST_UNPROVISIONER="${PROJECT_ROOT}/scripts/host/provisioning/unprovision_host.sh"
+VM_ENVIRONMENT="${WFF_VM_ENVIRONMENT_SCRIPT:-${PROJECT_ROOT}/scripts/host/vagrant/vm_environment.sh}"
 
 usage() {
   cat <<'USAGE'
 Usage: ./admin.sh [target]
 
 Targets:
-  virtualbox|vm      Create or provision a VirtualBox VM through Vagrant.
-  vm-reinstall       Reinstall the app inside the existing VirtualBox VM.
-  vm-fresh           Destroy and recreate the VirtualBox VM, then deploy again.
-  vm-start           Start the existing VirtualBox VM without provisioning.
-  vm-stop            Stop the existing VirtualBox VM.
+  install|virtualbox Guided host provisioning and VM installation.
+  uninstall          Remove the project VM and host provisioning.
+  update             Reinstall the app from the current checkout inside the VM.
+  status             Show systemd, Vagrant, VirtualBox, and API state.
+  start              Start the VM through the host systemd service.
+  stop               Stop the VM through the host systemd service.
+  restart            Restart the VM through the host systemd service.
   host-provision     Prepare the host for shared VM management. Must be run with sudo.
   host-unprovision   Remove host provisioning artifacts. Must be run with sudo.
   local              Deploy on the current Debian/Ubuntu/Linux Mint machine.
@@ -41,13 +42,13 @@ Common VirtualBox variables:
                      Set to 0 to skip.
 
 Examples:
-  ./admin.sh virtualbox
-  ./admin.sh vm-reinstall
-  ./admin.sh vm-fresh
-  ./admin.sh vm-start
-  ./admin.sh vm-stop
-  sudo ./admin.sh host-provision
-  sudo ./admin.sh host-unprovision
+  ./admin.sh install
+  ./admin.sh uninstall
+  ./admin.sh update
+  ./admin.sh status
+  ./admin.sh start
+  ./admin.sh stop
+  ./admin.sh restart
   ./admin.sh local
 USAGE
 }
@@ -61,16 +62,9 @@ ok() {
   echo "[OK] $*"
 }
 
-require_vagrant_project() {
-  [[ -f "${PROJECT_ROOT}/Vagrantfile" ]] || fail "Vagrantfile not found in project root: ${PROJECT_ROOT}"
-}
-
-run_vagrant() {
-  require_vagrant_project
-  [[ -x "${HOST_DEP_CHECK}" ]] || fail "Host dependency check script not found or not executable: ${HOST_DEP_CHECK}"
-  [[ -x "${VAGRANT_RUNNER}" ]] || fail "Vagrant runner script not found or not executable: ${VAGRANT_RUNNER}"
-  bash "${HOST_DEP_CHECK}" --virtualbox --no-smoke-tests
-  bash "${VAGRANT_RUNNER}" "$@"
+run_vm_environment() {
+  [[ -x "${VM_ENVIRONMENT}" ]] || fail "VM environment manager not found or not executable: ${VM_ENVIRONMENT}"
+  bash "${VM_ENVIRONMENT}" "$@"
 }
 
 run_target() {
@@ -88,29 +82,33 @@ run_target() {
       [[ $# -eq 0 ]] || fail "Target ${target} does not accept extra arguments"
       bash "${PROJECT_ROOT}/scripts/app/deployment/deploy_local.sh"
       ;;
-    virtualbox|vm)
+    install|virtualbox|vm|vm-fresh|fresh-vm|fresh)
       [[ $# -eq 0 ]] || fail "Target ${target} does not accept extra arguments"
-      bash "${PROJECT_ROOT}/scripts/host/vagrant/deploy_virtualbox.sh"
+      run_vm_environment install
       ;;
-    vm-reinstall|reinstall-vm|reinstall)
+    uninstall|vm-uninstall)
       [[ $# -eq 0 ]] || fail "Target ${target} does not accept extra arguments"
-      bash "${PROJECT_ROOT}/scripts/host/vagrant/reinstall_app.sh"
+      run_vm_environment uninstall
       ;;
-    vm-fresh|fresh-vm|fresh)
+    update|vm-update|vm-reinstall|reinstall-vm|reinstall)
       [[ $# -eq 0 ]] || fail "Target ${target} does not accept extra arguments"
-      bash "${PROJECT_ROOT}/scripts/host/vagrant/fresh_deploy.sh"
+      run_vm_environment update
+      ;;
+    status|vm-status)
+      [[ $# -eq 0 ]] || fail "Target ${target} does not accept extra arguments"
+      run_vm_environment status
       ;;
     vm-start|start-vm|start)
       [[ $# -eq 0 ]] || fail "Target ${target} does not accept extra arguments"
-      ok "Starting existing VirtualBox VM without provisioning"
-      run_vagrant up --no-provision
-      ok "VM started"
+      run_vm_environment start
       ;;
     vm-stop|stop-vm|stop)
       [[ $# -eq 0 ]] || fail "Target ${target} does not accept extra arguments"
-      ok "Stopping existing VirtualBox VM"
-      run_vagrant halt
-      ok "VM stopped"
+      run_vm_environment stop
+      ;;
+    vm-restart|restart-vm|restart)
+      [[ $# -eq 0 ]] || fail "Target ${target} does not accept extra arguments"
+      run_vm_environment restart
       ;;
     -h|--help|help)
       usage
@@ -127,40 +125,32 @@ show_menu() {
 Meteo application administration
 ================================
 
-VirtualBox / Vagrant installation
----------------------------------
-  1) Deploy to VirtualBox VM
-     Shut down any existing VM first, then create/start the VM and run
-     the normal provisioning.
+Installation
+------------
+  1) Install VM environment
+     Provision the host when required, then deploy the VM as the configured
+     technical user. Existing state is inspected before any removal.
 
-  2) Reinstall app inside existing VM
-     Shut down the VM first, then keep the VM, Ubuntu, Redis and system
-     packages. Remove and reinstall only the app inside the VM.
+  2) Uninstall VM environment
+     Remove the project VM and host provisioning. Keep the checkout and
+     meteorological data.
 
-  3) Fresh VirtualBox VM deployment
-     Shut down and destroy the existing Vagrant VM, then create it again
-     from scratch.
-     Use this when you want a completely clean VM deployment.
+  3) Update application
+     Reinstall the current checkout inside the existing VM. Git is not modified.
 
-  4) Start existing VM
-     Start the VM without provisioning.
+VM control
+----------
+  4) Status
+     Show systemd, Vagrant, VirtualBox, ownership, and API state.
 
-  5) Stop existing VM
-     Shut down the VM.
+  5) Start VM
+     Start the VM through the host systemd service.
 
-  6) Provision host for shared VM management
-     Create/configure the technical Vagrant user, shared permissions and
-     optional VM autostart service. Must be run with sudo.
+  6) Stop VM
+     Stop the VM through the host systemd service.
 
-  7) Unprovision host
-     Disable/remove the host VM autostart service and local Vagrant user
-     configuration. Optionally remove the technical user. Must be run with sudo.
-
-Local machine installation
---------------------------
-  8) Deploy locally
-     Install dependencies, set up the app, install systemd services,
-     and start the app on this machine.
+  7) Restart VM
+     Restart the VM through the host systemd service without provisioning.
 
 Other
 -----
@@ -178,14 +168,13 @@ show_menu
 read -r -p "Select an option: " selection
 
 case "${selection}" in
-  1) run_target virtualbox ;;
-  2) run_target vm-reinstall ;;
-  3) run_target vm-fresh ;;
-  4) run_target vm-start ;;
-  5) run_target vm-stop ;;
-  6) run_target host-provision ;;
-  7) run_target host-unprovision ;;
-  8) run_target local ;;
+  1) run_target install ;;
+  2) run_target uninstall ;;
+  3) run_target update ;;
+  4) run_target status ;;
+  5) run_target start ;;
+  6) run_target stop ;;
+  7) run_target restart ;;
   0|q|Q) exit 0 ;;
   *) fail "Invalid selection: ${selection}" ;;
 esac
