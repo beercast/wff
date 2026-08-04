@@ -24,13 +24,13 @@ Targets:
   help               Show this help message.
 
 Common VirtualBox variables:
-  HOST_DATA_DIR      Host data directory mounted in the VM. Asked interactively
-                     during deployment and saved in .deployment/vagrant.env.
+  HOST_DATA_DIR      Host data directory mounted in the VM. Default: /wff.
+                     The selected value is saved in .deployment/vagrant.env.
   GUEST_DATA_DIR     Directory where host data are mounted in the VM. Default: /dati
   HOST_APP_PORT      Host port forwarded to guest port 5000. Default: 5000
   HOST_APP_IP        Host IP where the forwarded app port is exposed in NAT mode.
                      Default: 127.0.0.1. Use 0.0.0.0 to listen on all host IPs.
-  VM_NETWORK_MODE    VM network mode: nat or static. Default: nat
+  VM_NETWORK_MODE    VM network mode: nat or static. Default: static
   VM_BRIDGE_INTERFACE
                      Optional host network interface used by Vagrant public_network.
   VM_STATIC_IP       Static VM IP used when VM_NETWORK_MODE=static.
