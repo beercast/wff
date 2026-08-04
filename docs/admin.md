@@ -1,31 +1,35 @@
 # System Administration Guide
 
-This guide is for system administrators who need to install and operate the
-application.
+This guide explains how to install, update, operate, and remove the Meteo
+application. It covers both supported deployment types:
 
-There are two installation scenarios:
+- a VirtualBox VM managed by Vagrant and a host systemd service;
+- a direct installation on a Debian-based Linux host.
 
-1. VirtualBox / Vagrant installation;
-2. local machine installation.
+Commands in this guide assume that the repository is located at
+`/wff/meteo`. If it is installed elsewhere, use the actual project path.
 
-The main entrypoint is:
+## Administration command
+
+Update the app:
 
 ```bash
+cd /wff/meteo
+git switch main
+git pull origin main
+```
+
+Run the administration script from the project directory as a normal user:
+
+```bash
+cd /wff/meteo
 ./admin.sh
 ```
 
-## Deployment menu
+Do not run the complete script with `sudo`. VM installation and lifecycle
+commands request `sudo` only for operations that require root privileges.
 
-Run the administration menu as your normal user:
-
-```bash
-./admin.sh
-```
-
-Do not run the entire script through `sudo`. The guided workflows request
-`sudo` internally only for host provisioning and systemd operations.
-
-The interactive VM menu separates installation from lifecycle control:
+The interactive menu is:
 
 ```text
 Meteo application administration
@@ -49,233 +53,187 @@ Other
   0) Exit
 ```
 
-The local installation workflow remains available in direct mode:
+Every menu action also has a direct command:
 
-```bash
-./admin.sh local
-```
+| Action | Direct command |
+| --- | --- |
+| Install the VM environment | `./admin.sh install` |
+| Uninstall the VM environment | `./admin.sh uninstall` |
+| Update the application inside the VM | `./admin.sh update` |
+| Show VM environment status | `./admin.sh status` |
+| Start the VM | `./admin.sh start` |
+| Stop the VM | `./admin.sh stop` |
+| Restart the VM | `./admin.sh restart` |
+| Install directly on the host | `./admin.sh local` |
 
-## VirtualBox / Vagrant installation
+The direct `local` command is not an interactive-menu option because it is a
+separate deployment type: it installs the application on the host instead of
+inside a VM.
 
-Use the VirtualBox / Vagrant installation when the application must run inside a
-VirtualBox VM managed through Vagrant.
+## VirtualBox VM deployment
 
-Required host tools:
+Use this deployment type when the application must run in a dedicated VM. The
+host controls the VM through Vagrant, VirtualBox, and `meteo-vm.service`.
 
+### Host requirements
+
+The host must provide:
+
+- a Debian-based Linux distribution;
 - VirtualBox;
 - Vagrant;
-- Python 3 for host-side smoke tests.
+- Python 3 for host-side smoke tests;
+- a normal administrator account with `sudo` access.
 
-### Install VM environment
+Do not create or operate the VM manually as a personal user. The installation
+creates or configures the technical account `meteo-vm`, which owns the Vagrant
+and VirtualBox state.
 
-Select option 1 from `./admin.sh`, or use direct mode:
+### First installation
+
+From the project directory, run:
+
+```bash
+./admin.sh
+```
+
+Select:
+
+```text
+1) Install VM environment
+```
+
+The equivalent direct command is:
 
 ```bash
 ./admin.sh install
 ```
 
-This is the only required first-installation command. It performs the operations
-in the correct order:
+The installation performs these operations:
 
-1. inspect existing host, Vagrant, VirtualBox, and systemd state;
-2. ask for confirmation;
-3. provision the host through `sudo`;
-4. return to the normal user context;
-5. deploy the VM as the technical user, normally `meteo-vm`;
-6. enable and activate `meteo-vm.service`;
-7. validate ownership and runtime state;
-8. run smoke tests.
+1. inspects existing Vagrant, VirtualBox, systemd, and ownership state;
+2. asks for confirmation before removing any existing or partial environment;
+3. provisions the host with the required technical user, group permissions,
+   and systemd unit;
+4. creates and provisions the VM as `meteo-vm`;
+5. waits for the API to become reachable;
+6. runs the host-side smoke-test suite;
+7. attaches the running VM to `meteo-vm.service` and validates the final state.
 
-The administrator does not log in as `meteo-vm`. The script switches to that
-account only for Vagrant and VirtualBox operations.
+The script requests the administrator's sudo password when required. The
+administrator does not log in as `meteo-vm` and does not run the complete
+installation as root.
 
-If existing or partial state is found, the installer reports the Vagrant creator
-UID, configured technical-user UID, VM UUIDs, owners, and systemd state. It asks
-before removing anything. Installation never performs an unconditional cleanup.
+If an existing or incomplete VM environment is detected, the script reports:
 
-If a VM was created before host provisioning, its creator UID will not match
-`meteo-vm`. Select the clean reinstall when prompted. The installer also detects
-same-name VM registrations belonging to the interactive and technical users.
+- the Vagrant creator UID;
+- the configured technical-user UID;
+- VM owners and UUIDs;
+- VirtualBox configuration paths;
+- VM and host service states.
 
-The deployment asks for the host data directory. Example:
+Review these values before confirming a clean installation. The script does
+not remove an existing VM without confirmation.
 
-```text
-/home/meteo/data
-```
+### Data directory and model layout
 
-The selected host data directory is mounted inside the VM. By default, the guest
-mount point is:
+The default host data directory is:
 
 ```text
-/dati
+/wff
 ```
 
-The mounted directory is the application `DATA_DIR` root. Model data must use
-this layout:
+The installer displays this value at the prompt. Press Enter to accept it, or
+enter a different absolute path. The host directory is mounted inside the VM
+at `/dati` by default.
+
+With the default host data directory, model files must use this layout on the
+host:
+
+```text
+/wff/{model}/model.json
+/wff/{model}/data/mdata/{timestamp}.dat
+```
+
+The application sees the same files inside the VM as:
 
 ```text
 /dati/{model}/model.json
 /dati/{model}/data/mdata/{timestamp}.dat
 ```
 
-Every model requires a valid `model.json` capability manifest. Ready-to-use
-manifests for the initial WRF and GFS models are provided in:
+For example:
+
+```text
+/wff/wrf/model.json
+/wff/wrf/data/mdata/2026011600.dat
+/wff/gfs/model.json
+/wff/gfs/data/mdata/2026072200.dat
+```
+
+Every model requires a valid `model.json` capability manifest. The repository
+contains initial manifests for WRF and GFS:
 
 ```text
 model-configs/wrf/model.json
 model-configs/gfs/model.json
 ```
 
-Copy each file to the corresponding model directory in the host data directory
-before deploying. For a host data directory at `/home/meteo/data`:
+Copy each manifest into the corresponding model directory before using that
+model. A directory without a valid manifest or `data/mdata` directory is not
+offered as an available model.
 
-```bash
-cp model-configs/wrf/model.json /home/meteo/data/wrf/model.json
-cp model-configs/gfs/model.json /home/meteo/data/gfs/model.json
-```
+The WRF manifest enables all currently supported atmospheric operations. The
+GFS manifest excludes `rain` because the required rain field is not available
+for that model.
 
-A model directory without a valid manifest is ignored by the application. The
-manifest is an allowlist: WRF supports all current atmospheric operations,
-while GFS does not support `rain`.
+When `/wff` is used as the data root and the project is stored in `/wff/meteo`,
+the application may log that `/dati/meteo` is not a valid model directory. This
+message is expected: the project directory is inspected and ignored because it
+does not have the required model-data structure.
 
-In NAT mode, the API is exposed through host port forwarding. The default URL is:
+### VM network configuration
 
-```text
-http://127.0.0.1:5000
-```
+The installer supports two network modes:
 
-### Uninstall VM environment
+1. NAT with host port forwarding;
+2. a static VM network.
 
-Select option 2, or use:
+The default is `Static VM network`. Press Enter at the network prompt to select
+it.
 
-```bash
-./admin.sh uninstall
-```
+Default static-network values are:
 
-The workflow lists every destructive target and asks for confirmation. It
-removes only project-owned VM environment artifacts:
+| Setting | Default |
+| --- | --- |
+| VM IP | `192.168.140.45` |
+| Netmask | `255.255.255.0` |
+| Gateway | `192.168.140.1` |
+| DNS server | `192.168.110.11` |
+| Host bridge interface | Automatic selection or Vagrant prompt |
 
-- `meteo-vm.service`;
-- exact `meteo-vagrant` registrations identified by owner and UUID;
-- their VirtualBox disks after confirmation;
-- project `.vagrant` state;
-- host provisioning state under `.deployment`.
-
-The technical user is removed only after a separate confirmation, and only when
-it owns no remaining VirtualBox VMs or processes.
-
-Uninstall never removes:
-
-- the Git checkout;
-- `DATA_DIR` or meteorological data;
-- unrelated VirtualBox VMs;
-- unrelated services, users, or files.
-
-### Update application
-
-Update the Git checkout manually, then select option 3 or run:
-
-```bash
-./admin.sh update
-```
-
-This operation verifies the existing VM ownership, starts the VM through
-systemd when required, reinstalls the application from the current checkout,
-restarts the application services, and runs smoke tests.
-
-It does not run `git fetch`, `git pull`, `git merge`, `git switch`, or modify the
-working tree. The deployed local commit is reported when the checkout is a Git
-repository.
-
-## VM control
-
-After installation, use the host systemd service for all VM lifecycle actions.
-This keeps systemd state consistent with the real VirtualBox state.
-
-### Status
-
-```bash
-./admin.sh status
-```
-
-Status is read-only and displays:
-
-- project root and interactive user;
-- technical user and UID;
-- stored Vagrant creator UID and VM UUID;
-- VirtualBox registration, owner, configuration path, and VM state;
-- duplicate same-name VMs;
-- systemd loaded, enabled, and active state;
-- API reachability when the VM is running.
-
-It exits with a non-zero status when the installation is inconsistent.
-
-### Start VM
-
-Select option 5, or run:
-
-```bash
-./admin.sh start
-```
-
-The command validates the installation, starts `meteo-vm.service`, and waits for
-the VM to reach the running state.
-
-### Stop VM
-
-Select option 6, or run:
-
-```bash
-./admin.sh stop
-```
-
-The command stops `meteo-vm.service` and waits for the VM to halt. It is
-idempotent when the VM is already stopped.
-
-### Restart VM
-
-Select option 7, or run:
-
-```bash
-./admin.sh restart
-```
-
-The command restarts the VM through `meteo-vm.service`. It does not reprovision
-the VM or reinstall the application.
-
-## Privileges and shared administration
-
-The installation uses a stable technical user, normally `meteo-vm`, so every
-authorized administrator manages the same VirtualBox registration. There is no
-hardcoded personal administrator account.
-
-```bash
-sudo -l -U USERNAME
-```
-
-An authorized administrator must be able to run commands as `meteo-vm`. A
-direct verification from that user's session is:
-
-```bash
-sudo -H -u meteo-vm env id
-sudo -H -u meteo-vm env vagrant --version
-```
-
-The shared project group defaults to:
+With these defaults, the API URL is:
 
 ```text
-sviluppo
+http://192.168.140.45:5000
 ```
 
-Group membership grants project file access but does not itself grant sudo
-authorization. Host sudo policy remains under the system administrator's
-control.
+To select NAT explicitly and expose guest port 5000 as host port 5001:
 
-## VM network configuration
+```bash
+HOST_DATA_DIR=/wff \
+VM_NETWORK_MODE=nat \
+HOST_APP_PORT=5001 \
+./admin.sh install
+```
 
-The VirtualBox deployment supports NAT and static network modes.
+The corresponding API URL is:
 
-Common variables:
+```text
+http://127.0.0.1:5001
+```
+
+Configuration can be supplied through these environment variables:
 
 ```text
 HOST_DATA_DIR
@@ -289,47 +247,26 @@ VM_STATIC_NETMASK
 VM_STATIC_GATEWAY
 VM_STATIC_DNS
 RUN_SMOKE_TESTS
+API_READY_TIMEOUT_SECONDS
+API_READY_POLL_INTERVAL
 ```
 
-For a new deployment, the default host data directory is `/wff` and the
-default VM network mode is `static`. Previously saved values and explicitly
-provided environment variables take precedence over these defaults.
+Explicit environment variables take precedence over values saved in
+`.deployment/vagrant.env`. Saved values take precedence over built-in defaults.
 
-Example NAT deployment with a custom host port:
+### Smoke tests and API readiness
 
-```bash
-HOST_DATA_DIR=/home/meteo/data HOST_APP_PORT=5001 ./admin.sh install
-```
+VM installation runs host-side smoke tests by default. Before starting the
+suite, the deployment polls the API `/commands` endpoint until it returns HTTP
+200. This prevents the tests from starting while Flask is still opening its
+listening port.
 
-The API is then reachable at:
+The default readiness settings are:
 
-```text
-http://127.0.0.1:5001
-```
+- timeout: 60 seconds;
+- polling interval: 1 second.
 
-Example static network deployment:
-
-```bash
-HOST_DATA_DIR=/home/meteo/data \
-VM_NETWORK_MODE=static \
-VM_STATIC_IP=192.168.140.45 \
-./admin.sh install
-```
-
-With the static network example above, the API is reachable at:
-
-```text
-http://192.168.140.45:5000
-```
-
-## Smoke tests
-
-VM deployment and VM app reinstall run host-side smoke tests by default.
-
-During a new VM installation, deployment polls the API `/commands` endpoint
-before starting the complete smoke-test suite. The suite starts only after the
-endpoint returns HTTP 200. The readiness timeout defaults to 60 seconds and the
-polling interval defaults to one second. They can be changed with:
+Override them when the VM requires more startup time:
 
 ```bash
 API_READY_TIMEOUT_SECONDS=120 \
@@ -337,133 +274,356 @@ API_READY_POLL_INTERVAL=2 \
 ./admin.sh install
 ```
 
-If the timeout expires, installation fails with the last readiness result and
-the smoke-test suite is not started.
+If the timeout expires, installation reports the readiness URL and the last
+connection error or HTTP status. The complete smoke-test suite is not started.
 
-Disable them with:
+Disable smoke tests only when required for diagnosis:
 
 ```bash
 RUN_SMOKE_TESTS=0 ./admin.sh install
-RUN_SMOKE_TESTS=0 ./admin.sh update
 ```
 
-Run smoke tests manually against a reachable API:
+Run them manually against a reachable API with:
 
 ```bash
-BASE_URL=http://192.168.140.45:5000 python scripts/smoke_tests.py
+BASE_URL=http://192.168.140.45:5000 python3 scripts/smoke_tests.py
 ```
 
-## Local machine installation
+## Updating the application in the VM
 
-Use local installation when the application must run directly on the current
-Debian, Ubuntu, or Linux Mint machine.
+Updating consists of two separate operations:
 
-Use direct mode:
+1. update the Git checkout on the host;
+2. reinstall that checkout inside the existing VM.
+
+The administration script does not download source code and does not execute
+Git commands. Run the following commands as the normal administrator user:
 
 ```bash
-./admin.sh local
+cd /wff/meteo
+git status
+git switch main
+git pull origin main
+./admin.sh
 ```
 
-The local deployment installs the required system packages, prepares the
-application, installs the `systemd` services, enables them at boot, and starts
-them.
+Before `git pull origin main`, verify that `git status` does not report local
+changes that must be committed, preserved, or reviewed. Do not discard local
+changes automatically.
 
-The installed application services are:
+After `./admin.sh` opens the menu, select:
 
 ```text
-meteo-app.service
-meteo-worker.service
+3) Update application
 ```
 
-The deployment also uses the system Redis service:
-
-```text
-redis-server
-```
-
-After a successful local deployment, the API is available when the machine is
-running and the services are active.
-
-### Useful local service commands
-
-Check service status:
+The non-interactive equivalent is:
 
 ```bash
-systemctl status meteo-app
-systemctl status meteo-worker
-systemctl status redis-server
+cd /wff/meteo
+git switch main
+git pull origin main
+./admin.sh update
 ```
 
-Restart the application services:
+`Update application` performs these operations:
+
+1. validates VM ownership and installation state;
+2. starts the VM through `meteo-vm.service` if necessary;
+3. reinstalls the application from `/wff/meteo` inside the VM;
+4. restarts `meteo-app.service` and `meteo-worker.service` in the guest;
+5. runs the host-side smoke-test suite;
+6. reports the deployed Git commit.
+
+It does not recreate the VM, reprovision the operating system, or modify the
+host Git checkout.
+
+## VM lifecycle management
+
+Use the administration commands rather than direct `vagrant` or `VBoxManage`
+commands. This keeps the VM state synchronized with the host systemd service.
+
+### Check status
+
+Select menu option 4 or run:
 
 ```bash
-sudo systemctl restart meteo-app meteo-worker
+./admin.sh status
 ```
 
-Stop the application services:
+This read-only command reports:
 
-```bash
-sudo systemctl stop meteo-app meteo-worker
-```
+- the project and interactive user;
+- the technical user and Vagrant creator UID;
+- the Vagrant VM UUID and state;
+- VirtualBox registrations, owners, UUIDs, and configuration paths;
+- duplicate VMs with the configured name;
+- `meteo-vm.service` load, enablement, and activity states;
+- API reachability when the VM is running.
 
-Show recent logs:
+A non-zero exit status indicates missing or inconsistent installation state.
 
-```bash
-journalctl -u meteo-app -n 100 --no-pager
-journalctl -u meteo-worker -n 100 --no-pager
-```
+### Start the VM
 
-Follow logs:
-
-```bash
-journalctl -u meteo-app -f
-journalctl -u meteo-worker -f
-```
-
-## Local uninstall
-
-For a local machine test deployment, the repository includes this uninstall
-script:
-
-```bash
-sudo scripts/app/deployment/uninstall_native_linux.sh --yes
-```
-
-For disposable test machines only, runtime data and packages installed by the
-local deployment can also be removed:
-
-```bash
-sudo scripts/app/deployment/uninstall_native_linux.sh --yes --remove-runtime-data --remove-system-deps
-```
-
-Do not remove Redis data on a machine where Redis may be used by other
-applications.
-
-## Troubleshooting
-
-### The API is not reachable after local installation
-
-Check:
-
-```bash
-systemctl status meteo-app
-systemctl status meteo-worker
-systemctl status redis-server
-journalctl -u meteo-app -n 100 --no-pager
-```
-
-### The API is not reachable after VM installation
-
-Check that the VM is running:
+Select menu option 5 or run:
 
 ```bash
 ./admin.sh start
 ```
 
-Then verify the configured URL and port. In NAT mode, check `HOST_APP_PORT` and
-`HOST_APP_IP`. In static network mode, check `VM_STATIC_IP`.
+The command starts `meteo-vm.service` and waits for the VM to reach the running
+state. If the VM is already running outside systemd control, the command
+attaches it to the host service without provisioning it again.
+
+### Stop the VM
+
+Select menu option 6 or run:
+
+```bash
+./admin.sh stop
+```
+
+The command stops `meteo-vm.service` and waits for the VM to halt. Running the
+command when the VM is already stopped is safe.
+
+### Restart the VM
+
+Select menu option 7 or run:
+
+```bash
+./admin.sh restart
+```
+
+The command restarts the VM through `meteo-vm.service`. It does not reprovision
+the VM or reinstall the application.
+
+### Automatic start at host boot
+
+Installation enables `meteo-vm.service`. At host boot, systemd runs Vagrant as
+`meteo-vm` from the project directory and starts the existing VM without
+provisioning it again.
+
+Verify the host service with:
+
+```bash
+sudo systemctl is-enabled meteo-vm.service
+sudo systemctl status meteo-vm.service --no-pager -l
+```
+
+## Uninstalling the VM environment
+
+Select menu option 2 or run:
+
+```bash
+./admin.sh uninstall
+```
+
+The script displays the exact VM owners, UUIDs, states, and configuration paths
+before asking for confirmation. It removes only the project VM environment:
+
+- `meteo-vm.service`;
+- matching `meteo-vagrant` VirtualBox registrations and disks;
+- project `.vagrant` state;
+- host deployment and provisioning state.
+
+Removal of the technical user `meteo-vm` and its home directory requires a
+separate confirmation. The user is not removed while it owns a registered VM
+or running process.
+
+Uninstall does not remove:
+
+- the Git checkout at `/wff/meteo`;
+- meteorological data under `HOST_DATA_DIR`;
+- unrelated VirtualBox VMs;
+- unrelated services, users, or files.
+
+## Privileges for shared administrators
+
+Every administrator uses their personal Linux account to run `./admin.sh`.
+Vagrant and VirtualBox commands are executed internally as `meteo-vm`, ensuring
+that all administrators operate the same VM registration.
+
+There is no hardcoded personal administrator account.
+
+Check a user's account and groups with:
+
+```bash
+getent passwd USERNAME
+id USERNAME
+getent group sviluppo
+```
+
+An administrator with sufficient privileges can inspect another user's sudo
+authorization with:
+
+```bash
+sudo -l -U USERNAME
+```
+
+From the user's own session, verify that commands can be run as `meteo-vm`:
+
+```bash
+sudo -H -u meteo-vm env id
+sudo -H -u meteo-vm env vagrant --version
+```
+
+Membership in the shared `sviluppo` group grants project file access. It does
+not grant sudo privileges; sudo authorization is managed separately by the
+host operating system.
+
+## Direct installation on the host
+
+Use this deployment type only when the application must run directly on a
+Debian, Ubuntu, or Linux Mint machine instead of inside a VM.
+
+Run:
+
+```bash
+cd /wff/meteo
+./admin.sh local
+```
+
+This command installs system packages, creates the application environment,
+installs and enables the application systemd units, and starts the services.
+
+The host services are:
+
+```text
+meteo-app.service
+meteo-worker.service
+redis-server.service
+```
+
+Useful commands are:
+
+```bash
+systemctl status meteo-app meteo-worker redis-server
+sudo systemctl restart meteo-app meteo-worker
+sudo systemctl stop meteo-app meteo-worker
+journalctl -u meteo-app -n 100 --no-pager
+journalctl -u meteo-worker -n 100 --no-pager
+```
+
+To remove a direct host installation while keeping runtime data and installed
+system dependencies:
+
+```bash
+sudo scripts/app/deployment/uninstall_native_linux.sh --yes
+```
+
+On a disposable test host, runtime data and packages installed by the local
+deployment can also be removed:
+
+```bash
+sudo scripts/app/deployment/uninstall_native_linux.sh \
+  --yes \
+  --remove-runtime-data \
+  --remove-system-deps
+```
+
+Do not remove Redis data or packages on a host where other applications use
+Redis.
+
+## Troubleshooting
+
+### VM status is inconsistent
+
+Run:
+
+```bash
+./admin.sh status
+```
+
+Do not create another VM manually. If the command reports a creator-UID
+mismatch or duplicate `meteo-vagrant` registrations, run `./admin.sh install`,
+review the reported owners and UUIDs, and confirm a clean installation only
+after verifying the listed targets.
+
+### The VM is running but the host service is inactive
+
+Synchronize the running VM with systemd:
+
+```bash
+./admin.sh start
+./admin.sh status
+```
+
+The final status should report both a running VM and an active host service.
+
+### The API is not reachable after VM installation
+
+Check host state first:
+
+```bash
+./admin.sh status
+```
+
+Then inspect services inside the VM:
+
+```bash
+bash scripts/host/vagrant/run_vagrant_command.sh ssh -c \
+  'sudo systemctl status meteo-app.service meteo-worker.service redis-server.service --no-pager -l'
+
+bash scripts/host/vagrant/run_vagrant_command.sh ssh -c \
+  'sudo journalctl -u meteo-app.service -u meteo-worker.service -b --no-pager -n 150'
+```
+
+Verify the listening port inside the VM:
+
+```bash
+bash scripts/host/vagrant/run_vagrant_command.sh ssh -c \
+  'sudo ss -lntp | grep -E "State|:5000"'
+```
+
+For a static network, also verify that the host can reach the configured
+`VM_STATIC_IP`. For NAT, verify `HOST_APP_IP` and `HOST_APP_PORT` in
+`.deployment/vagrant.env`.
+
+### Installation stops at the API readiness check
+
+The readiness failure reports the URL and the last connection or HTTP result.
+Inspect the guest application services and logs using the commands above. If
+the services are healthy but require more than 60 seconds to start, retry with
+a larger timeout:
+
+```bash
+API_READY_TIMEOUT_SECONDS=120 ./admin.sh install
+```
+
+Do not disable smoke tests until the service failure has been investigated.
 
 ### Jobs remain queued
 
-The worker service is probably not running or cannot reach Redis. Check the
-worker service logs on the machine where the application is installed.
+The RQ worker is not processing the queue or cannot reach Redis. Inspect the
+guest services with:
+
+```bash
+bash scripts/host/vagrant/run_vagrant_command.sh ssh -c \
+  'sudo systemctl status meteo-worker.service redis-server.service --no-pager -l'
+
+bash scripts/host/vagrant/run_vagrant_command.sh ssh -c \
+  'sudo journalctl -u meteo-worker.service -b --no-pager -n 100'
+```
+
+### Technical-user removal reports running `VBoxSVC`
+
+`VBoxManage list vms` can briefly start a `VBoxSVC --auto-shutdown` process for
+`meteo-vm`. Wait several seconds without running another `VBoxManage` command,
+then check:
+
+```bash
+sudo pgrep -a -u meteo-vm
+```
+
+When no processes are listed, run `./admin.sh uninstall` again to complete the
+technical-user removal.
+
+### The API is not reachable after direct host installation
+
+Inspect the local services and logs:
+
+```bash
+systemctl status meteo-app meteo-worker redis-server
+journalctl -u meteo-app -n 100 --no-pager
+journalctl -u meteo-worker -n 100 --no-pager
+```
